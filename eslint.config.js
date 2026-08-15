@@ -20,6 +20,16 @@ export default defineConfig([
     },
   },
 
+  {
+    name: 'upload-bff/node-runtime',
+    files: ['upload-bff/**/*.{js,mjs,cjs}'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+
   globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**']),
 
   {
