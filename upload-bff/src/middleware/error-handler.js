@@ -1,3 +1,8 @@
+/**
+ * 错误处理模块，包含 404 路由未找到处理器和全局错误处理中间件
+ * @param {Request} req
+ * @param {Response} res
+ */
 export function notFoundHandler(req, res) {
   res.status(404).json({
     status: "error",
@@ -18,10 +23,13 @@ export function notFoundHandler(req, res) {
  * @param {Error} error
  * @param {Request} req
  * @param {Response} res
- * @param {Function} _next
+ * @param {Function} _next - 这个参数是必须的，即使我们不使用它，也需要保留它的位置，以便 Express 能正确识别这是一个错误处理中间件
  */
 export function errorHandler(error, req, res, _next) {
-  const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+  const isMulterSizeError = error?.code === "LIMIT_FILE_SIZE";
+  const statusCode = isMulterSizeError
+    ? 413
+    : Number.isInteger(error?.statusCode) ? error.statusCode : 500;
   const message = error?.message || "Internal server error";
 
   if (statusCode >= 500) {
@@ -31,7 +39,9 @@ export function errorHandler(error, req, res, _next) {
   res.status(statusCode).json({
     status: "error",
     message,
-    details: Array.isArray(error?.details) ? error.details : [],
+    details: isMulterSizeError
+      ? [{ code: "UPLOAD_FILE_TOO_LARGE", field: error?.field }]
+      : Array.isArray(error?.details) ? error.details : [],
     requestId: req.requestId,
   });
 }
