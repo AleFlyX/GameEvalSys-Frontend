@@ -61,7 +61,7 @@ healthRouter.get("/readyz", async (req, res) => {
   res.status(200).json({
     status: "ok",
     service: config.serviceName,
-    time: new Date().toISOString(),
+    time: new Date().toISOString(), // 返回当前时间，帮助监控系统判断服务是否响应及时
     details: [
       { field: "UPLOAD_DIR", path: config.uploadDir, ok: true },
       { field: "TEMP_DIR", path: config.tempDir, ok: true },
