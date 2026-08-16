@@ -15,6 +15,22 @@ const toInteger = (value, fallback) => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+/**
+ * 将值转换为认证模式
+ * @param {string} value
+ * @returns {string} - 返回 "off" 或 "required"，默认为 "required"
+ */
+const toAuthMode = (value) => {
+  const normalized = String(value || "required").trim().toLowerCase();
+  return ["off", "required"].includes(normalized) ? normalized : "required";
+};
+
+/**
+ * 从项目根目录解析路径
+ * @param {string} value
+ * @param {string} fallback
+ * @returns {string}
+ */
 const resolveFromRoot = (value, fallback) => {
   const target = value || fallback;
   return path.resolve(projectRoot, target);
@@ -43,6 +59,14 @@ export const config = {
   javaBackendUrl: process.env.JAVA_BACKEND_URL || "",
   uploadDir: resolveFromRoot(process.env.UPLOAD_DIR, "./uploads"),
   tempDir: resolveFromRoot(process.env.TEMP_DIR, "./temp"),
+  maxFileSize: toInteger(process.env.MAX_FILE_SIZE, 524288000),
+  directUploadLimit: toInteger(process.env.DIRECT_UPLOAD_LIMIT, 10485760),
+  chunkSize: toInteger(process.env.CHUNK_SIZE, 5242880),
+  rateLimitWindowMs: toInteger(process.env.RATE_LIMIT_WINDOW_MS, 60000),
+  rateLimitMax: toInteger(process.env.RATE_LIMIT_MAX, 60),
+  jwtSecret: process.env.JWT_SECRET || "",
+  authMode: toAuthMode(process.env.AUTH_MODE),
+  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
   callbackTimeoutMs: toInteger(process.env.CALLBACK_TIMEOUT_MS, 10000),
   jsonBodyLimit: "1mb",
   urlEncodedBodyLimit: "1mb",
