@@ -5,6 +5,7 @@ import morgan from "morgan";
 import { config } from "./config/index.js";
 import { authMiddleware } from "./middleware/auth.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { uploadRateLimit } from "./middleware/rate-limit.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { healthRouter } from "./routes/health.js";
 import { uploadRouter } from "./routes/upload.js";
@@ -24,7 +25,7 @@ export function createApp() {
   // 使用中间件
   app.use(requestIdMiddleware);// 生成并附加请求 ID
   app.use(helmet());// 设置安全相关的 HTTP 头
-  app.use(cors("http://localhost:5173"));// 启用 CORS，允许跨域请求
+  app.use(cors({ origin: config.corsOrigin, credentials: true }));// 启用 CORS，允许跨域请求
   app.use(express.json({ limit: config.jsonBodyLimit })); // 解析 JSON 请求体，限制大小
   app.use(express.urlencoded({ extended: true, limit: config.urlEncodedBodyLimit }));// 解析 URL-encoded 请求体，限制大小
   app.use(
@@ -42,10 +43,8 @@ export function createApp() {
       },
     })
   );
-  app.use(authMiddleware); // 认证中间件，验证请求的身份
-
   app.use(healthRouter); // 健康检查路由，提供服务状态信息
-  app.use("/api/upload", uploadRouter); // 上传路由，处理文件上传相关请求
+  app.use("/api/upload", authMiddleware, uploadRateLimit, uploadRouter); // 上传路由，处理文件上传相关请求
 
   app.use(notFoundHandler);// 404 错误处理器，处理未找到的路由
   app.use(errorHandler);// 全局错误处理器，处理应用中的错误
