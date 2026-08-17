@@ -40,6 +40,10 @@ function normalizeExt(fileName) {
   return ext;
 }
 
+function hasAsciiControlCharacter(value) {
+  return Array.from(String(value || "")).some((character) => character.charCodeAt(0) <= 31);
+}
+
 /**
  * 检查文件名是否包含路径遍历攻击
  * @param {string} fileName
@@ -54,7 +58,7 @@ function hasPathTraversal(fileName) {
     控制字符	[\u0000-\u001f]	ASCII 0~31 的控制字符	空字节注入 file.pdf%00.exe
 
    */
-  return /[\\/]/.test(fileName) || fileName.includes("..") || /[\u0000-\u001f]/.test(fileName);
+  return /[\\/]/.test(fileName) || fileName.includes("..") || hasAsciiControlCharacter(fileName);
 }
 
 /**
@@ -168,7 +172,7 @@ export function validateExtension(fileName, fileType) {
  */
 export function validateFileHash(fileHash) {
   const value = String(fileHash || "").trim();
-  if (!value || value.length > 4096 || /[\u0000-\u001f\\/]/.test(value)) {
+  if (!value || value.length > 4096 || /[\\/]/.test(value) || hasAsciiControlCharacter(value)) {
     throw badRequest("Invalid fileHash", [
       { code: "INVALID_FILE_HASH", field: "fileHash" },
     ]);

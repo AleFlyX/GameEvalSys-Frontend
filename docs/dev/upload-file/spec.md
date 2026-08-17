@@ -1,5 +1,9 @@
 # 作业提交页面 Spec
 
+> 历史规格说明
+>
+> 本文件记录最初需求和方案演进。自 2026-07-14 起，当前主链路为“前端上传至 BFF，BFF 返回文件元数据/文件回执，前端调用 Java `/submissions` 完成业务提交”。本文中的同步 callback、`/submission/submit`、`/submission/records` 和 `/submission/files/:fileId` 属于旧契约，不得用于新实现。当前权威计划见 [completion-plan.md](completion-plan.md)，现行上传流程见 `upload-bff/FLOW.md`。
+
 ## Why
 
 当前系统缺少学生提交 C++ 游戏作品和答辩 PPT 的入口。用户（`normal` 角色）需要一个清晰的上传页面来提交自己的项目文件与答辩 PPT，管理员需要能查看和管理这些提交。大文件上传（项目压缩包可能达数百 MB）需要有独立网关处理，避免阻塞 Java 业务线程。

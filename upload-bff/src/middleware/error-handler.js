@@ -26,6 +26,7 @@ export function notFoundHandler(req, res) {
  * @param {Function} _next - 这个参数是必须的，即使我们不使用它，也需要保留它的位置，以便 Express 能正确识别这是一个错误处理中间件
  */
 export function errorHandler(error, req, res, _next) {
+  void _next;
   const isMulterSizeError = error?.code === "LIMIT_FILE_SIZE";
   const statusCode = isMulterSizeError
     ? 413

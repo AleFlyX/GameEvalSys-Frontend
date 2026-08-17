@@ -8,7 +8,6 @@ import {
   saveChunk,
   saveDirectFile,
 } from "../services/chunk-manager.js";
-import { notifyBackendUpload } from "../services/backend-notifier.js";
 import {
   validateChunkHash,
   validateChunkIndex,
@@ -26,15 +25,16 @@ export const uploadRouter = Router();
  * 文件上传路由模块，提供了分块上传和直接上传两种方式，以及一个检查接口用于查询文件的上传状态
  * - /check 接口允许客户端查询一个文件（通过 fileHash 标识）的上传状态，包括已经上传的分块索引和缺失的分块索引，帮助客户端实现断点续传功能
  * - /chunk 接口处理分块上传，接收一个分块文件和相关元数据（如 fileHash、projectId、index、totalChunks 等），验证分块的合法性后保存，并返回当前已上传的分块信息
- * - /direct 接口处理直接上传，接收一个完整的文件和相关元数据，验证文件的合法性后保存，并在成功后通知后端服务进行后续处理
- * - /merge 接口处理分块合并，接收一个文件标识和总分块数，验证所有分块都已上传后进行合并，并在成功后通知后端服务进行后续处理
+ * - /direct 接口处理直接上传，接收一个完整的文件和相关元数据，验证文件的合法性后保存并返回文件元数据
+ * - /merge 接口处理分块合并，接收一个文件标识和总分块数，验证所有分块都已上传后进行合并并返回文件元数据
  */
 
 // 使用 multer 中间件处理 multipart/form-data 请求，配置内存存储和文件大小限制
 const chunkUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: config.chunkSize,
+    // Multer 的 fileSize 限制是针对单个文件的大小，这里设置为分块大小加上 1MB 的缓冲，以防止分块上传时出现意外的大小限制问题
+    fileSize: config.chunkSize + 1024 * 1024,
     files: 1,
   },
 });
@@ -102,26 +102,6 @@ function parseTotalChunks(value, { optional = false } = {}) {
 }
 
 /**
- * 获取用户 ID
- * @param {Object} req - Express 请求对象
- * @returns {string|undefined} 用户 ID，如果无法获取则返回 undefined
- */
-function getUserId(req) {
-  if (!req.user || typeof req.user !== "object") {
-    return undefined;
-  }
-
-  return req.user.userId || req.user.id || req.user.sub;
-}
-
-async function sendBackendCallback(req, payload) {
-  await notifyBackendUpload(payload, {
-    authorization: req.auth?.raw || "",
-    requestId: req.requestId,
-  });
-}
-
-/**
  * /check 接口允许客户端查询一个文件（通过 fileHash 标识）的上传状态，包括已经上传的分块索引和缺失的分块索引，帮助客户端实现断点续传功能
  * @route GET /check
  * @query {string} fileHash - 文件的哈希值，用于唯一标识文件
@@ -183,7 +163,7 @@ uploadRouter.post("/chunk", chunkUpload.single("chunk"), async (req, res) => {
 });
 
 /**
- * /direct 接口处理直接上传，接收一个完整的文件和相关元数据，验证文件的合法性后保存，并在成功后通知后端服务进行后续处理
+ * /direct 接口处理直接上传，接收一个完整的文件和相关元数据，验证文件的合法性后保存并返回文件元数据
  * @route POST /direct
  * @body {file} file - 完整的文件，使用 multipart/form-data 上传
  * @body {string} fileHash - 文件的哈希值，用于唯一标识文件，如果未提供则会根据文件内容计算
@@ -222,16 +202,11 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
     projectId,
   };
 
-  await sendBackendCallback(req, {
-    ...response,
-    userId: getUserId(req),
-  });
-
   res.status(200).json(response);
 });
 
 /**
- * /merge 接口处理分块合并，接收一个文件标识和总分块数，验证所有分块都已上传后进行合并，并在成功后通知后端服务进行后续处理
+ * /merge 接口处理分块合并，接收一个文件标识和总分块数，验证所有分块都已上传后进行合并并返回文件元数据
  * @route POST /merge
  * @body {string} fileHash - 文件的哈希值，用于唯一标识文件
  * @body {string} projectId - 项目 ID，标识文件所属项目
@@ -266,11 +241,6 @@ uploadRouter.post("/merge", async (req, res) => {
     fileType,
     projectId,
   };
-
-  await sendBackendCallback(req, {
-    ...response,
-    userId: getUserId(req),
-  });
 
   res.status(200).json(response);
 });
