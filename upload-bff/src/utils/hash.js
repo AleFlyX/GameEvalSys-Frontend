@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 
 /**
  * 计算缓冲区的哈希值
@@ -8,6 +9,14 @@ import { createHash, randomUUID } from "node:crypto";
  */
 export function hashBuffer(buffer, algorithm = "sha256") {
   return createHash(algorithm).update(buffer).digest("hex");
+}
+
+export async function hashFile(filePath, algorithm = "sha256") {
+  const hash = createHash(algorithm);
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
 }
 
 /**
