@@ -40,6 +40,14 @@ healthRouter.get("/readyz", async (req, res) => {
     }
   }
 
+  if (!config.fileReceiptSecret || config.fileReceiptSecret.length < 32) {
+    details.push({
+      code: "FILE_RECEIPT_SECRET_INVALID",
+      field: "FILE_RECEIPT_SECRET",
+      message: "FILE_RECEIPT_SECRET must contain at least 32 characters",
+    });
+  }
+
   if (details.length > 0) {
     res.status(503).json({
       status: "error",
@@ -57,6 +65,7 @@ healthRouter.get("/readyz", async (req, res) => {
     details: [
       { field: "UPLOAD_DIR", path: config.uploadDir, ok: true },
       { field: "TEMP_DIR", path: config.tempDir, ok: true },
+      { field: "FILE_RECEIPT_SECRET", ok: true },
     ],
   });
 });
