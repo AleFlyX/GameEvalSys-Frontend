@@ -1,22 +1,25 @@
 import path from "node:path";
 import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { config } from "../config/index.js";
 import { badRequest } from "../utils/http-error.js";
-import { createUploadId, hashText } from "../utils/hash.js";
+import { createUploadId, hashBuffer, hashFile } from "../utils/hash.js";
 import { ensureDir } from "../utils/fs.js";
 
 const CHUNK_FILE_PATTERN = /^chunk-(\d+)\.part$/;
 
 // 分片所在的目录路径，基于文件哈希值生成唯一目录
-function chunkDir(fileHash) {
-  return path.join(config.tempDir, hashText(fileHash));
+function chunkDir(uploadId) {
+  if (!/^upload_[a-zA-Z0-9_]+$/.test(uploadId)) {
+    throw badRequest("Invalid uploadId", [{ code: "INVALID_UPLOAD_ID" }]);
+  }
+  return path.join(config.tempDir, "chunks", uploadId);
 }
 
 // 文件分片的路径，基于文件哈希值和分片索引生成唯一文件名
-function chunkPath(fileHash, index) {
-  return path.join(chunkDir(fileHash), `chunk-${String(index).padStart(5, "0")}.part`);
+function chunkPath(uploadId, index) {
+  return path.join(chunkDir(uploadId), `chunk-${String(index).padStart(5, "0")}.part`);
 }
 
 // 获取当前日期的年、月、日部分
@@ -43,10 +46,37 @@ export function createStoredFileName(originalFileName) {
  * @param {Object} param0
  * @returns {Promise<string>}
  */
-export async function saveChunk({ fileHash, index, buffer }) {
-  const dir = await ensureDir(chunkDir(fileHash));
+export async function saveChunk({ uploadId, index, buffer, chunkHash }) {
+  const dir = await ensureDir(chunkDir(uploadId));
   const target = path.join(dir, `chunk-${String(index).padStart(5, "0")}.part`);
-  await writeFile(target, buffer);
+
+  try {
+    const existing = await readFile(target);
+    if (hashBuffer(existing) !== chunkHash) {
+      throw badRequest("Chunk already exists with different content", [
+        { code: "CHUNK_CONTENT_CONFLICT", index },
+      ]);
+    }
+    return target;
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw error;
+    }
+  }
+
+  try {
+    await writeFile(target, buffer, { flag: "wx" });
+  } catch (error) {
+    if (error?.code !== "EEXIST") {
+      throw error;
+    }
+    const existing = await readFile(target);
+    if (hashBuffer(existing) !== chunkHash) {
+      throw badRequest("Chunk already exists with different content", [
+        { code: "CHUNK_CONTENT_CONFLICT", index },
+      ]);
+    }
+  }
   return target;
 }
 
@@ -55,8 +85,8 @@ export async function saveChunk({ fileHash, index, buffer }) {
  * @param {string} fileHash
  * @returns {Promise<number[]>}
  */
-export async function listUploadedChunks(fileHash) {
-  const dir = chunkDir(fileHash);
+export async function listUploadedChunks(uploadId) {
+  const dir = chunkDir(uploadId);
 
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -100,8 +130,8 @@ export function getMissingChunks(uploadedChunks, totalChunks) {
  * @param {number} totalChunks
  * @returns {Promise<{ uploadedChunks: number[], missingChunks: number[] }>}
  */
-export async function getChunkStats(fileHash, totalChunks) {
-  const uploadedChunks = await listUploadedChunks(fileHash);
+export async function getChunkStats(uploadId, totalChunks) {
+  const uploadedChunks = await listUploadedChunks(uploadId);
   const missingChunks = Number.isInteger(totalChunks) && totalChunks > 0
     ? getMissingChunks(uploadedChunks, totalChunks)
     : [];
@@ -137,8 +167,8 @@ export async function saveDirectFile({ originalFileName, buffer }) {
  * @param {number} index
  * @returns {Promise<string>}
  */
-async function ensureChunkReadable(fileHash, index) {
-  const target = chunkPath(fileHash, index);
+async function ensureChunkReadable(uploadId, index) {
+  const target = chunkPath(uploadId, index);
   try {
     const info = await stat(target);
     if (!info.isFile()) {
@@ -165,8 +195,14 @@ async function ensureChunkReadable(fileHash, index) {
  * @param {number} param0.totalChunks - 总分片数
  * @returns {Promise<Object>}
  */
-export async function mergeChunks({ fileHash, originalFileName, totalChunks }) {
-  const uploadedChunks = await listUploadedChunks(fileHash);
+export async function mergeChunks({
+  uploadId,
+  fileHash,
+  fileSize,
+  originalFileName,
+  totalChunks,
+}) {
+  const uploadedChunks = await listUploadedChunks(uploadId);
   const missingChunks = getMissingChunks(uploadedChunks, totalChunks);
 
   if (missingChunks.length > 0) {
@@ -186,7 +222,7 @@ export async function mergeChunks({ fileHash, originalFileName, totalChunks }) {
 
   try {
     for (let index = 0; index < totalChunks; index += 1) {
-      const source = await ensureChunkReadable(fileHash, index);
+      const source = await ensureChunkReadable(uploadId, index);
       const info = await stat(source);
       size += info.size;
       for await (const data of createReadStream(source)) {
@@ -200,8 +236,22 @@ export async function mergeChunks({ fileHash, originalFileName, totalChunks }) {
     await once(output, "close");
   }
 
+  const mergedHash = await hashFile(absolutePath);
+  if (size !== fileSize || mergedHash !== fileHash) {
+    await unlink(absolutePath);
+    throw badRequest("Merged file integrity check failed", [
+      {
+        code: "MERGED_FILE_INTEGRITY_MISMATCH",
+        expectedHash: fileHash,
+        actualHash: mergedHash,
+        expectedSize: fileSize,
+        actualSize: size,
+      },
+    ]);
+  }
+
   for (let index = 0; index < totalChunks; index += 1) {
-    const target = chunkPath(fileHash, index);
+    const target = chunkPath(uploadId, index);
     try {
       await unlink(target);
     } catch (error) {
@@ -216,5 +266,6 @@ export async function mergeChunks({ fileHash, originalFileName, totalChunks }) {
     absolutePath,
     filePath: `/uploads/${yyyy}/${mm}/${dd}/${fileName}`,
     size,
+    fileHash: mergedHash,
   };
 }
