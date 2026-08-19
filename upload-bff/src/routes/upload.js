@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import { unlink } from "node:fs/promises";
 import { config } from "../config/index.js";
 import {
   getChunkStats,
@@ -16,8 +17,15 @@ import {
   validateMagicNumber,
   validateSize,
 } from "../services/file-validator.js";
+import { hasUsableFileReceipt, issueFileReceipt } from "../services/file-receipt.js";
+import {
+  createOrGetManifest,
+  deleteManifest,
+  getManifestForOwner,
+  updateManifest,
+} from "../services/upload-manifest.js";
 import { badRequest } from "../utils/http-error.js";
-import { hashBuffer } from "../utils/hash.js";
+import { hashBuffer, hashText } from "../utils/hash.js";
 
 export const uploadRouter = Router();
 
@@ -101,6 +109,97 @@ function parseTotalChunks(value, { optional = false } = {}) {
   return totalChunks;
 }
 
+function requirePositiveInteger(value, field) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw badRequest(`Invalid ${field}`, [
+      { code: `INVALID_${field.replace(/([A-Z])/g, "_$1").toUpperCase()}`, field },
+    ]);
+  }
+  return parsed;
+}
+
+function getUploadOwner(req) {
+  const userId = req.user?.userId ?? req.user?.id ?? req.user?.sub ?? null;
+  if (userId !== null && userId !== undefined && String(userId).trim()) {
+    return { ownerKey: `user:${String(userId)}`, userId: String(userId) };
+  }
+
+  if (req.auth?.token) {
+    return { ownerKey: `token:${hashText(req.auth.token)}`, userId: null };
+  }
+
+  if (config.authMode === "off") {
+    return { ownerKey: "auth-off", userId: null };
+  }
+
+  throw badRequest("Upload owner is unavailable", [
+    { code: "UPLOAD_OWNER_UNAVAILABLE" },
+  ]);
+}
+
+function requireUploadId(uploadId) {
+  const value = String(uploadId || "").trim();
+  if (!value) {
+    throw badRequest("uploadId is required", [
+      { code: "UPLOAD_ID_REQUIRED", field: "uploadId" },
+    ]);
+  }
+  return value;
+}
+
+function requireManifestMetadata(manifest, metadata) {
+  const mismatches = Object.entries(metadata)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .filter(([field, value]) => String(manifest[field]) !== String(value))
+    .map(([field]) => field);
+
+  if (mismatches.length > 0) {
+    throw badRequest("Upload session metadata does not match", [
+      { code: "UPLOAD_SESSION_METADATA_MISMATCH", fields: mismatches },
+    ]);
+  }
+}
+
+uploadRouter.post("/session", async (req, res) => {
+  const fileHash = validateFileHash(req.body.fileHash);
+  const projectId = requireProjectId(req.body.projectId);
+  const { fileType, fileName } = validateExtension(req.body.fileName, req.body.fileType);
+  const fileSize = requirePositiveInteger(req.body.fileSize, "fileSize");
+  const chunkSize = requirePositiveInteger(req.body.chunkSize, "chunkSize");
+  const totalChunks = parseTotalChunks(req.body.totalChunks);
+
+  validateSize(fileSize, config.maxFileSize, "file");
+  if (chunkSize > config.chunkSize || Math.ceil(fileSize / chunkSize) !== totalChunks) {
+    throw badRequest("Upload chunk metadata is inconsistent", [
+      { code: "INVALID_CHUNK_LAYOUT" },
+    ]);
+  }
+
+  const manifest = await createOrGetManifest({
+    ...getUploadOwner(req),
+    projectId,
+    fileType,
+    fileName,
+    fileHash,
+    fileSize,
+    chunkSize,
+    totalChunks,
+  });
+
+  const { uploadedChunks, missingChunks } = await getChunkStats(
+    manifest.uploadId,
+    manifest.totalChunks,
+  );
+
+  res.status(201).json({
+    uploadId: manifest.uploadId,
+    uploadedChunks,
+    missingChunks,
+    totalChunks: manifest.totalChunks,
+  });
+});
+
 /**
  * /check 接口允许客户端查询一个文件（通过 fileHash 标识）的上传状态，包括已经上传的分块索引和缺失的分块索引，帮助客户端实现断点续传功能
  * @route GET /check
@@ -110,14 +209,21 @@ function parseTotalChunks(value, { optional = false } = {}) {
  * @throws {Error} 如果 fileHash 无效或 totalChunks 无效（如果提供）
  */
 uploadRouter.get("/check", async (req, res) => {
-  const fileHash = validateFileHash(req.query.fileHash);
-  const totalChunks = parseTotalChunks(req.query.totalChunks, { optional: true });
-  const { uploadedChunks, missingChunks } = await getChunkStats(fileHash, totalChunks);
+  const uploadId = requireUploadId(req.query.uploadId);
+  const owner = getUploadOwner(req);
+  const manifest = await getManifestForOwner(uploadId, owner.ownerKey);
+  const projectId = requireProjectId(req.query.projectId);
+  const fileType = String(req.query.fileType || "").trim();
+  requireManifestMetadata(manifest, { projectId, fileType });
+  const { uploadedChunks, missingChunks } = await getChunkStats(uploadId, manifest.totalChunks);
 
   res.status(200).json({
-    fileHash,
+    uploadId,
+    fileHash: manifest.fileHash,
     uploadedChunks,
     missingChunks,
+    totalChunks: manifest.totalChunks,
+    state: manifest.state,
   });
 });
 
@@ -137,22 +243,54 @@ uploadRouter.get("/check", async (req, res) => {
  */
 uploadRouter.post("/chunk", chunkUpload.single("chunk"), async (req, res) => {
   const file = requireFile(req.file, "chunk");
+  const uploadId = requireUploadId(req.body.uploadId);
+  const owner = getUploadOwner(req);
+  const manifest = await getManifestForOwner(uploadId, owner.ownerKey);
   const fileHash = validateFileHash(req.body.fileHash);
   const projectId = requireProjectId(req.body.projectId);
   const { index, totalChunks } = validateChunkIndex(req.body.index, req.body.totalChunks);
   const { fileType, fileName, ext } = validateExtension(req.body.fileName, req.body.fileType);
+  requireManifestMetadata(manifest, {
+    fileHash,
+    projectId,
+    totalChunks,
+    fileType,
+    fileName,
+  });
 
-  validateSize(file.size, config.chunkSize, "chunk");
+  if (!["created", "uploading"].includes(manifest.state)) {
+    throw badRequest("Upload session cannot accept chunks", [
+      { code: "UPLOAD_SESSION_NOT_WRITABLE", state: manifest.state },
+    ]);
+  }
+
+  const expectedSize = index === totalChunks - 1
+    ? manifest.fileSize - manifest.chunkSize * index
+    : manifest.chunkSize;
+  if (file.size !== expectedSize) {
+    throw badRequest("Chunk size does not match upload session", [
+      { code: "CHUNK_SIZE_MISMATCH", index, expectedSize, actualSize: file.size },
+    ]);
+  }
   validateChunkHash(file.buffer, req.body.chunkHash);
 
   if (index === 0) {
     await validateMagicNumber(file.buffer, ext);
   }
 
-  await saveChunk({ fileHash, index, buffer: file.buffer });
-  const uploadedChunks = await listUploadedChunks(fileHash);
+  await saveChunk({
+    uploadId,
+    index,
+    buffer: file.buffer,
+    chunkHash: req.body.chunkHash,
+  });
+  if (manifest.state === "created") {
+    await updateManifest(uploadId, owner.ownerKey, { state: "uploading" });
+  }
+  const uploadedChunks = await listUploadedChunks(uploadId);
 
   res.status(200).json({
+    uploadId,
     fileHash,
     fileName,
     fileType,
@@ -181,18 +319,39 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
     fileName: originalFileName,
     ext,
   } = validateExtension(req.body.fileName || file.originalname, req.body.fileType);
-  const fileHash = req.body.fileHash
-    ? validateFileHash(req.body.fileHash)
-    : hashBuffer(file.buffer, "sha256");
+  const claimedFileHash = req.body.fileHash ? validateFileHash(req.body.fileHash) : null;
+  const fileHash = hashBuffer(file.buffer, "sha256");
+
+  if (claimedFileHash && claimedFileHash !== fileHash) {
+    throw badRequest("File hash does not match uploaded content", [
+      {
+        code: "FILE_HASH_MISMATCH",
+        expectedHash: claimedFileHash,
+        actualHash: fileHash,
+      },
+    ]);
+  }
 
   validateSize(file.size, config.directUploadLimit, "file");
   validateSize(file.size, config.maxFileSize, "file");
   await validateMagicNumber(file.buffer, ext);
 
+  const owner = getUploadOwner(req);
+  const manifest = await createOrGetManifest({
+    ...owner,
+    projectId,
+    fileType,
+    fileName: originalFileName,
+    fileHash,
+    fileSize: file.size,
+    chunkSize: file.size,
+    totalChunks: 1,
+  });
   const stored = await saveDirectFile({ originalFileName, buffer: file.buffer });
   const fileId = stored.fileName.replace(/\.[^.]+$/, "");
-  const response = {
+  const fileResponse = {
     fileId,
+    uploadId: manifest.uploadId,
     fileName: stored.fileName,
     originalFileName,
     filePath: stored.filePath,
@@ -201,6 +360,18 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
     fileType,
     projectId,
   };
+  const response = issueFileReceipt(manifest, fileResponse);
+
+  try {
+    await updateManifest(manifest.uploadId, owner.ownerKey, {
+      state: "merged",
+      mergedFile: response,
+    });
+  } catch (error) {
+    await deleteManifest(manifest.uploadId);
+    await unlink(stored.absolutePath);
+    throw error;
+  }
 
   res.status(200).json(response);
 });
@@ -217,30 +388,77 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
  * @throws {Error} 如果文件或元数据无效，或者分块合并失败
  */
 uploadRouter.post("/merge", async (req, res) => {
-  const fileHash = validateFileHash(req.body.fileHash);
-  const projectId = requireProjectId(req.body.projectId);
-  const totalChunks = parseTotalChunks(req.body.totalChunks);
-  const { fileType, fileName } = validateExtension(req.body.fileName, req.body.fileType);
+  const uploadId = requireUploadId(req.body.uploadId);
+  const owner = getUploadOwner(req);
+  const manifest = await getManifestForOwner(uploadId, owner.ownerKey);
+  requireManifestMetadata(manifest, {
+    fileHash: req.body.fileHash,
+    projectId: req.body.projectId,
+    totalChunks: req.body.totalChunks,
+    fileType: req.body.fileType,
+    fileName: req.body.fileName,
+  });
+
+  if (manifest.state === "merged" && manifest.mergedFile) {
+    res.status(200).json(manifest.mergedFile);
+    return;
+  }
+
+  if (!["created", "uploading"].includes(manifest.state)) {
+    throw badRequest("Upload session cannot be merged", [
+      { code: "UPLOAD_SESSION_NOT_MERGEABLE", state: manifest.state },
+    ]);
+  }
 
   const stored = await mergeChunks({
-    fileHash,
-    originalFileName: fileName,
-    totalChunks,
+    uploadId,
+    fileHash: manifest.fileHash,
+    fileSize: manifest.fileSize,
+    originalFileName: manifest.fileName,
+    totalChunks: manifest.totalChunks,
   });
 
   validateSize(stored.size, config.maxFileSize, "file");
 
   const fileId = stored.fileName.replace(/\.[^.]+$/, "");
-  const response = {
+  const fileResponse = {
     fileId,
+    uploadId,
     fileName: stored.fileName,
-    originalFileName: fileName,
+    originalFileName: manifest.fileName,
     filePath: stored.filePath,
     size: stored.size,
-    fileHash,
-    fileType,
-    projectId,
+    fileHash: stored.fileHash,
+    fileType: manifest.fileType,
+    projectId: manifest.projectId,
   };
+  const response = issueFileReceipt(manifest, fileResponse);
 
+  await updateManifest(uploadId, owner.ownerKey, {
+    state: "merged",
+    mergedFile: response,
+  });
+
+  res.status(200).json(response);
+});
+
+uploadRouter.post("/receipt", async (req, res) => {
+  const uploadId = requireUploadId(req.body.uploadId);
+  const owner = getUploadOwner(req);
+  const manifest = await getManifestForOwner(uploadId, owner.ownerKey);
+
+  if (manifest.state !== "merged" || !manifest.mergedFile) {
+    throw badRequest("Upload session has not been merged", [
+      { code: "UPLOAD_SESSION_NOT_MERGED", state: manifest.state },
+    ]);
+  }
+
+  if (hasUsableFileReceipt(manifest.mergedFile)) {
+    res.status(200).json(manifest.mergedFile);
+    return;
+  }
+
+  const response = issueFileReceipt(manifest, manifest.mergedFile);
+  await updateManifest(uploadId, owner.ownerKey, { mergedFile: response });
   res.status(200).json(response);
 });
