@@ -31,7 +31,9 @@ test("health endpoint reports the upload service as alive", async () => {
 
 test("readiness depends on writable storage, not the legacy Java callback URL", async () => {
   const originalJavaBackendUrl = config.javaBackendUrl;
+  const originalFileReceiptSecret = config.fileReceiptSecret;
   config.javaBackendUrl = "";
+  config.fileReceiptSecret = "ready-test-secret-with-at-least-32-characters";
 
   try {
     const baseUrl = await startApp();
@@ -42,9 +44,10 @@ test("readiness depends on writable storage, not the legacy Java callback URL", 
     assert.equal(body.status, "ok");
     assert.deepEqual(
       body.details.map((detail) => detail.field),
-      ["UPLOAD_DIR", "TEMP_DIR"],
+      ["UPLOAD_DIR", "TEMP_DIR", "FILE_RECEIPT_SECRET"],
     );
   } finally {
     config.javaBackendUrl = originalJavaBackendUrl;
+    config.fileReceiptSecret = originalFileReceiptSecret;
   }
 });
