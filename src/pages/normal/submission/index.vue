@@ -58,7 +58,7 @@
               <div>
                 <strong>{{ submitButtonText }}</strong>
                 <p v-if="selectedProject" class="card-subtitle">
-                  文件限制会跟随当前项目自动切换，未联调阶段仍按契约字段提交。
+                  文件限制会跟随当前项目自动切换，两个文件上传完成后可提交业务记录。
                 </p>
               </div>
               <el-tag v-if="currentSubmission" :type="statusTagType(currentSubmission.status)" effect="light">
@@ -122,8 +122,7 @@
                       </div>
                       <el-progress :percentage="uploadProgress.project" :stroke-width="6" :show-text="false" />
                       <span class="progress-text">
-                        {{ formatSize(uploadedSize.project) }} / {{ formatSize(projectFile.size) }}
-                        <span v-if="uploadSpeed.project"> · {{ uploadSpeed.project }}/s</span>
+                        {{ uploadStatusText('project', projectFile) }}
                       </span>
                     </div>
                   </template>
@@ -191,8 +190,7 @@
                       </div>
                       <el-progress :percentage="uploadProgress.ppt" :stroke-width="6" :show-text="false" />
                       <span class="progress-text">
-                        {{ formatSize(uploadedSize.ppt) }} / {{ formatSize(pptFile.size) }}
-                        <span v-if="uploadSpeed.ppt"> · {{ uploadSpeed.ppt }}/s</span>
+                        {{ uploadStatusText('ppt', pptFile) }}
                       </span>
                     </div>
                   </template>
@@ -337,6 +335,7 @@ import {
 } from '@element-plus/icons-vue';
 
 import {
+  normalizeUploadedSubmissionFile,
   normalizeSubmissionProject,
   normalizeSubmissionRecord,
   normalizeSubmissionScore,
@@ -348,12 +347,16 @@ import {
   DEFAULT_PPT_FILE_MAX_SIZE,
   normalizeProjectSubmissionConfig,
 } from '@/utils/submission';
+import ChunkedUploader from '@/utils/chunked-upload';
 
 defineOptions({
   name: 'NormalSubmissionPage'
 });
 
 const message = useMessage();
+const DIRECT_UPLOAD_LIMIT = Number(import.meta.env.VITE_DIRECT_UPLOAD_LIMIT) || 10 * 1024 * 1024;
+const UPLOAD_CHUNK_SIZE = Number(import.meta.env.VITE_UPLOAD_CHUNK_SIZE) || 4 * 1024 * 1024;
+const MERGE_TIMEOUT = Number(import.meta.env.VITE_UPLOAD_MERGE_TIMEOUT) || 5 * 60 * 1000;
 
 const formRef = ref(null);
 const projectInputRef = ref(null);
@@ -392,7 +395,9 @@ const uploadedSize = reactive({ project: 0, ppt: 0 });
 const uploadSpeed = reactive({ project: '', ppt: '' });
 const uploadErrorMsg = reactive({ project: '', ppt: '' });
 const fileHashes = reactive({ project: '', ppt: '' });
+const uploadPhases = reactive({ project: 'idle', ppt: 'idle' });
 const uploadRunIds = reactive({ project: 0, ppt: 0 });
+const activeUploaders = { project: null, ppt: null };
 
 const selectedProject = computed(() => {
   return projectOptions.value.find((item) => String(item.id) === String(formData.projectId)) || null;
@@ -648,6 +653,24 @@ function uploadClass(type) {
   };
 }
 
+function uploadStatusText(type, file) {
+  if (uploadPhases[type] === 'hashing') {
+    return `正在计算文件指纹 ${uploadProgress[type]}%`;
+  }
+
+  if (uploadPhases[type] === 'checking') {
+    return '正在检查已上传分片';
+  }
+
+  if (uploadPhases[type] === 'merging') {
+    return '文件已上传，正在合并文件，请稍候';
+  }
+
+  const fileSize = file?.size || 0;
+  const speedText = uploadSpeed[type] ? ` · ${uploadSpeed[type]}/s` : '';
+  return `${formatSize(uploadedSize[type])} / ${formatSize(fileSize)}${speedText}`;
+}
+
 function handleDragOver(type) {
   dragStates[type] = canOperateUpload.value;
 }
@@ -661,6 +684,7 @@ function resetUploadState(type, { clearFile = true } = {}) {
   uploadSpeed[type] = '';
   uploadErrorMsg[type] = '';
   fileHashes[type] = '';
+  uploadPhases[type] = 'idle';
   uploadedFiles[type] = null;
 
   if (clearFile) {
@@ -689,8 +713,7 @@ function triggerUpload(type) {
 }
 
 async function computeFileFingerprint(file) {
-  const content = `${file.name}|${file.size}|${file.type}|${file.lastModified}`;
-  const buffer = new TextEncoder().encode(content);
+  const buffer = await file.arrayBuffer();
   const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
   return Array.from(new Uint8Array(hashBuffer))
     .map((item) => item.toString(16).padStart(2, '0'))
@@ -737,6 +760,7 @@ async function startUpload(file, type) {
   const localRunId = uploadRunIds[type] + 1;
   uploadRunIds[type] = localRunId;
   uploadStates[type] = 'uploading';
+  uploadPhases[type] = 'hashing';
   uploadProgress[type] = 0;
   uploadedSize[type] = 0;
   uploadSpeed[type] = '';
@@ -744,19 +768,18 @@ async function startUpload(file, type) {
   uploadedFiles[type] = null;
 
   const totalSize = file.size || 1;
-  const steps = Math.max(8, Math.min(24, Math.ceil(totalSize / (2 * 1024 * 1024))));
+  let uploadId = '';
   let lastUploaded = 0;
   let lastAt = Date.now();
 
-  for (let step = 1; step <= steps; step += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 120));
+  const updateProgress = (loaded, total = totalSize) => {
     if (uploadRunIds[type] !== localRunId) {
       return;
     }
 
-    const uploaded = Math.min(totalSize, Math.round((step / steps) * totalSize));
+    const uploaded = Math.min(totalSize, Math.max(0, Math.round(loaded || 0)));
     uploadedSize[type] = uploaded;
-    uploadProgress[type] = Math.round((uploaded / totalSize) * 100);
+    uploadProgress[type] = Math.round((uploaded / (total || totalSize)) * 100);
 
     const now = Date.now();
     const elapsed = now - lastAt;
@@ -766,22 +789,136 @@ async function startUpload(file, type) {
       lastUploaded = uploaded;
       lastAt = now;
     }
-  }
+  };
 
-  const hash = await computeFileFingerprint(file);
-  if (uploadRunIds[type] !== localRunId) {
+  if (file.size <= DIRECT_UPLOAD_LIMIT) {
+    const hash = await computeFileFingerprint(file);
+    if (uploadRunIds[type] !== localRunId) return;
+
+    fileHashes[type] = hash;
+    uploadPhases[type] = 'uploading';
+    const response = await submissionApi.uploadSubmissionDirect({
+      file,
+      fileHash: hash,
+      fileName: file.name,
+      fileType: type,
+      projectId: selectedProject.value.id,
+      onUploadProgress: (event) => updateProgress(event.loaded, event.total || totalSize),
+    });
+
+    if (uploadRunIds[type] !== localRunId) return;
+
+    const uploaded = normalizeUploadedSubmissionFile(response);
+    fileHashes[type] = uploaded.hash || hash;
+    uploadedFiles[type] = uploaded;
+    uploadStates[type] = 'done';
+    uploadPhases[type] = 'done';
+    uploadProgress[type] = 100;
+    uploadedSize[type] = totalSize;
     return;
   }
 
-  fileHashes[type] = hash;
-  uploadedFiles[type] = {
-    path: `mock://submissions/${formData.projectId}/${type}/${hash}`,
-    hash,
-    size: file.size,
-    originalName: file.name,
-  };
-  uploadStates[type] = 'done';
-  uploadProgress[type] = 100;
+  const uploader = new ChunkedUploader({
+    file,
+    chunkSize: UPLOAD_CHUNK_SIZE,
+    onChunkHashProgress: (progress) => {
+      if (uploadRunIds[type] !== localRunId) return;
+      uploadPhases[type] = 'hashing';
+      uploadProgress[type] = progress;
+      uploadedSize[type] = 0;
+      uploadSpeed[type] = '';
+    },
+    onProgress: (progress) => updateProgress(Math.round((progress / 100) * totalSize), totalSize),
+    onChecking: () => {
+      if (uploadRunIds[type] !== localRunId) return;
+      uploadPhases[type] = 'checking';
+      uploadProgress[type] = 0;
+      uploadedSize[type] = 0;
+      uploadSpeed[type] = '';
+    },
+    onUploading: () => {
+      if (uploadRunIds[type] !== localRunId) return;
+      uploadPhases[type] = 'uploading';
+    },
+    checkUploadedChunks: async () => {
+      const result = await submissionApi.checkUploadedChunks({
+        uploadId,
+        projectId: selectedProject.value.id,
+        fileType: type,
+      });
+      return Array.isArray(result?.uploadedChunks) ? result.uploadedChunks : [];
+    },
+    uploadChunk: async (chunk, onProgress) => {
+      await submissionApi.uploadSubmissionChunk({
+        chunk: chunk.blob,
+        chunkHash: chunk.hash,
+        uploadId,
+        fileHash: uploader.fileHash,
+        index: chunk.index,
+        totalChunks: uploader.chunks.length,
+        fileName: file.name,
+        fileType: type,
+        projectId: selectedProject.value.id,
+        onUploadProgress: (event) => {
+          const total = event.total || chunk.size || chunk.blob?.size || 1;
+          onProgress(Math.round((event.loaded / total) * 100));
+        },
+      });
+    },
+  });
+
+  activeUploaders[type] = uploader;
+
+  try {
+    const { fileHash, chunks } = await uploader.init();
+    if (uploadRunIds[type] !== localRunId) return;
+
+    fileHashes[type] = fileHash;
+    const session = await submissionApi.createUploadSession({
+      fileHash,
+      fileName: file.name,
+      fileType: type,
+      projectId: selectedProject.value.id,
+      fileSize: file.size,
+      chunkSize: UPLOAD_CHUNK_SIZE,
+      totalChunks: chunks.length,
+    });
+    uploadId = session.uploadId;
+    if (uploadRunIds[type] !== localRunId) return;
+
+    await uploader.start();
+    if (uploadRunIds[type] !== localRunId) return;
+
+    uploadPhases[type] = 'merging';
+    uploadProgress[type] = 100;
+    uploadedSize[type] = totalSize;
+    uploadSpeed[type] = '';
+
+    const response = await submissionApi.mergeSubmissionChunks({
+      uploadId,
+      fileHash,
+      fileName: file.name,
+      fileType: type,
+      projectId: selectedProject.value.id,
+      totalChunks: chunks.length,
+      timeout: MERGE_TIMEOUT,
+    });
+
+    if (uploadRunIds[type] !== localRunId) return;
+
+    const uploaded = normalizeUploadedSubmissionFile(response);
+    fileHashes[type] = uploaded.hash || fileHash;
+    uploadedFiles[type] = uploaded;
+    uploadStates[type] = 'done';
+    uploadPhases[type] = 'done';
+    uploadProgress[type] = 100;
+    uploadedSize[type] = totalSize;
+  } finally {
+    uploader.destroy();
+    if (activeUploaders[type] === uploader) {
+      activeUploaders[type] = null;
+    }
+  }
 }
 
 async function handleSelectedFile(file, type) {
@@ -805,7 +942,11 @@ async function handleSelectedFile(file, type) {
   try {
     await startUpload(file, type);
   } catch (error) {
+    if (uploadStates[type] !== 'uploading') {
+      return;
+    }
     uploadStates[type] = 'error';
+    uploadPhases[type] = 'error';
     uploadErrorMsg[type] = error?.message || '上传失败，请重试';
   }
 }
@@ -822,6 +963,7 @@ async function handleDrop(event, type) {
 }
 
 function cancelUpload(type) {
+  activeUploaders[type]?.cancel();
   resetUploadState(type);
 }
 
@@ -937,10 +1079,12 @@ function buildSubmissionPayload() {
     fileHash: uploadedFiles.project?.hash,
     fileSize: uploadedFiles.project?.size,
     fileOriginalName: uploadedFiles.project?.originalName,
+    fileReceipt: uploadedFiles.project?.receipt,
     pptPath: uploadedFiles.ppt?.path,
     pptHash: uploadedFiles.ppt?.hash,
     pptSize: uploadedFiles.ppt?.size,
     pptOriginalName: uploadedFiles.ppt?.originalName,
+    pptReceipt: uploadedFiles.ppt?.receipt,
   };
 }
 
