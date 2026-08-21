@@ -21,9 +21,15 @@ export const test = [
     meta: { title: "登陆测试", roles: ["super_admin", "admin"], test: true }, // 可访问角色
   },
   {
-    path: "uppload-file",
+    path: "upload-file",
     name: "uploadFile",
     component: () => import("@/test/pages/uploadFile.vue"),
     meta: { title: "文件上传测试", roles: ["super_admin", "admin"], test: true }
+  },
+  {
+    path: "chunked-uploader",
+    name: "chunkedUploader",
+    component: () => import("@/test/pages/testChunkedUploader.vue"),
+    meta: { title: "分片上传测试", roles: ["super_admin", "admin"], test: true }
   }
 ]
