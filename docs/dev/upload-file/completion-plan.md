@@ -163,32 +163,44 @@ Java 创建提交时必须验证签名、有效期、用户、项目和文件类
 
 目标：使直传、分片、续传、重试和取消行为可预测，并让 Java 能验证文件来源。
 
+> 当前状态：进行中；2026-07-14 已完成上传会话创建与 manifest 原子持久化。
+
 #### 上传会话和 manifest
 
-- [ ] 为每次上传创建 `uploadId` 和 manifest。
-- [ ] manifest 记录 `userId/projectId/fileType/fileHash/chunkSize/totalChunks/state`。
-- [ ] 分片目录以 `uploadId` 隔离，不再仅以客户端 `fileHash` 作为所有权边界。
-- [ ] `/check` 同时校验当前用户、项目和文件类型。
+- [x] 为每次上传创建 `uploadId` 和 manifest。
+- [x] manifest 记录 `userId/projectId/fileType/fileHash/chunkSize/totalChunks/state`。
+- [x] 分片目录以 `uploadId` 隔离，不再仅以客户端 `fileHash` 作为所有权边界。
+- [x] `/check` 同时校验当前用户、项目和文件类型。
 - [ ] manifest 状态至少包含 `created/uploading/merged/consumed/expired`。
-- [ ] manifest 写入采用临时文件加原子替换，避免进程中断产生半写文件。
+- [x] manifest 写入采用临时文件加原子替换，避免进程中断产生半写文件。
+
+已验证：`upload-bff/test/upload-session.integration.test.js` 通过，覆盖会话创建、初始缺片列表与 manifest 清理。
 
 #### 数据完整性和幂等
 
-- [ ] BFF 对直传文件重新计算完整哈希，不信任客户端传入值。
-- [ ] BFF 合并后重新计算完整文件哈希并与 `fileHash` 比较。
-- [ ] `merge` 对同一 `uploadId` 幂等，重复请求返回同一份结果。
-- [ ] 同一分片重复上传时校验哈希一致，禁止静默覆盖不同内容。
-- [ ] 校验 `totalChunks * chunkSize` 与最终大小的合理关系。
-- [ ] 成功合并后逐个删除明确分片文件，不执行目录批量删除。
+- [x] BFF 对直传文件重新计算完整哈希，不信任客户端传入值。
+- [x] BFF 合并后重新计算完整文件哈希并与 `fileHash` 比较。
+- [x] `merge` 对同一 `uploadId` 幂等，重复请求返回同一份结果。
+- [x] 同一分片重复上传时校验哈希一致，禁止静默覆盖不同内容。
+- [x] 校验 `totalChunks * chunkSize` 与最终大小的合理关系。
+- [x] 成功合并后逐个删除明确分片文件，不执行目录批量删除。
+
+已验证：上传会话集成测试覆盖跨令牌隔离、分片写入、续传检查、完整哈希校验和重复合并；测试产物均按明确文件路径逐个清理。
+
+直传验证：错误的客户端文件哈希在落盘前返回 400；正确直传由 BFF 重算 SHA-256、创建 `merged` manifest 并返回 `uploadId`。
+
+前端接入记录：学生提交页已在大文件哈希完成后创建或恢复上传会话，`check/chunk/merge` 请求统一携带 `uploadId`；前端全仓 ESLint 检查通过。
 
 #### 回执和最终提交
 
-- [ ] BFF 使用共享密钥签发 `fileReceipt`。
-- [ ] 已合并且未过期的上传会话允许当前用户重新获取文件回执，不重复生成最终文件。
+- [x] BFF 使用共享密钥签发 `fileReceipt`。
+- [x] 已合并且未过期的上传会话允许当前用户重新获取文件回执，不重复生成最终文件。
 - [ ] Java 增加回执验证组件。
 - [ ] `SubmissionCreateDTO` 接收项目文件和 PPT 的回执。
 - [ ] Java 验证两个回执属于当前用户和同一项目。
 - [ ] Java 成功创建提交后，将对应 manifest 标记为 `consumed`，或提供等价确认机制。
+
+回执验证：直传和分片合并均返回 HS256 `fileReceipt`；集成测试验证用户、项目、类型、哈希和有效期声明，并覆盖当前用户重取未过期回执。`/readyz` 已将独立回执密钥纳入就绪条件。
 
 #### 前端上传体验
 
