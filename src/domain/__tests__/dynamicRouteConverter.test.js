@@ -134,4 +134,55 @@ describe('convertBackendNodes', () => {
     expect(records.length).toBe(1);
     expect(records[0].meta.roles).toEqual(['super_admin']);
   });
+
+  it('uses roleCodes as fallback when roles is empty', () => {
+    const data = [
+      {
+        menuCode: 'm1', path: '/m1', routeName: 'm1', title: 'M1',
+        componentCode: 'c1', roles: [], roleCodes: ['admin'],
+      },
+    ];
+    const records = convertBackendNodes(data, (code) => (code ? () => code : null));
+    expect(records[0].meta.roles).toEqual(['admin']);
+  });
+
+  it('handles hidden leaf node without componentCode', () => {
+    const data = [
+      { menuCode: 'hiddenLeaf', path: '/hidden', routeName: 'hidden', title: 'Hidden', hidden: true },
+    ];
+    const records = convertBackendNodes(data, (code) => (code ? () => code : null));
+    expect(records.length).toBe(1);
+    expect(records[0].meta.hidden).toBe(true);
+    expect(records[0].component).toBeUndefined();
+  });
+
+  it('handles empty/null/undefined input', () => {
+    expect(convertBackendNodes([])).toEqual([]);
+    expect(convertBackendNodes(null)).toEqual([]);
+    expect(convertBackendNodes(undefined)).toEqual([]);
+    expect(convertBackendNodes({})).toEqual([]);
+  });
+
+  it('skips null nodes in array', () => {
+    const data = [null, { menuCode: 'valid', path: '/valid', routeName: 'valid', title: 'Valid', componentCode: 'c' }];
+    const records = convertBackendNodes(data, (code) => (code ? () => code : null));
+    expect(records.length).toBe(1);
+    expect(records[0].name).toBe('valid');
+  });
+
+  it('uses menuCode as routeName fallback', () => {
+    const data = [
+      { menuCode: 'myCodeOnly', path: '/code', title: 'CodeOnly', componentCode: 'c' },
+    ];
+    const records = convertBackendNodes(data, (code) => (code ? () => code : null));
+    expect(records[0].name).toBe('myCodeOnly');
+  });
+
+  it('uses menuName as title fallback', () => {
+    const data = [
+      { menuCode: 'mn', path: '/mn', routeName: 'mn', menuName: '菜单名', componentCode: 'c' },
+    ];
+    const records = convertBackendNodes(data, (code) => (code ? () => code : null));
+    expect(records[0].meta.title).toBe('菜单名');
+  });
 });
