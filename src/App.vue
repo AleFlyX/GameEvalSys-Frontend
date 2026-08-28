@@ -1,10 +1,5 @@
-<script setup>
-// import BasicLayout from './layouts/MainLayout.vue';
-</script>
-
 <template>
-  <RouterView></RouterView>
-  <!-- <BasicLayout /> -->
+  <RouterView />
 </template>
 
 <style>
