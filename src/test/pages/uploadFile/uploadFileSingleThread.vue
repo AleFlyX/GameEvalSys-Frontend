@@ -10,15 +10,13 @@
       :before-remove="beforeRemove" multiple :limit="3" :on-exceed="handleExceed" :file-list="fileList">
       <div class="el-upload__tip">只能上传jpg/png文件，且不超过500kb</div>
     </el-upload> -->
-    <input @change="inputFile" type="file">上传</input>
+    <input type="file" @change="inputFile" />
     <uploadFileMultiWorker></uploadFileMultiWorker>
   </div>
 </template>
 <script setup>
-import { ref } from 'vue'
 import SparkMD5 from 'spark-md5';
 import uploadFileMultiWorker from './uploadFileMultiWorker.vue'
-const fileList = ref([]);
 
 const FILE_CHUNK_SIZE = 5 * 1024 * 1024;
 async function cufTile(file) {
