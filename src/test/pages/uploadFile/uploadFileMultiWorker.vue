@@ -11,13 +11,10 @@
       <div class="el-upload__tip">只能上传jpg/png文件，且不超过500kb</div>
     </el-upload> -->
     <h1>多worker计算哈希</h1>
-    <input @change="inputFile" type="file">上传</input>
+    <input type="file" @change="inputFile" />
   </div>
 </template>
 <script setup>
-import { ref } from 'vue';
-
-const fileList = ref([]);
 const THREAD_NUMS = navigator.hardwareConcurrency || 2;// 用户浏览器cpu总线程数
 const FILE_CHUNK_SIZE = 5 * 1024 * 1024;
 function cufTile(file) {
@@ -52,8 +49,12 @@ function cufTile(file) {
         FINISH_COUNT++;
         if (FINISH_COUNT === THREAD_NUMS) {
           console.timeEnd()
-          resolve(result)
+          resolve(result.flat())
         }
+      }
+      worker.onerror = e => {
+        worker.terminate();
+        throw new Error(e)
       }
     }
   })
