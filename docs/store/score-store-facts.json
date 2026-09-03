@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "module": "scoreStore",
+  "audience": "beginner",
+  "nodes": [
+    {"id":"page-caller","label":"业务页面","role":"entry","summary":"页面调用 store 暴露的方法获取或维护评分数据。","details":"scoreStore 面向业务页面提供缓存 API；本文件没有追踪具体页面调用方。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":314,"end":327}]},
+    {"id":"hydrate-user","label":"ensureHydrated","role":"cache","summary":"根据当前用户切换 localStorage 命名空间并恢复有效缓存。","details":"首次初始化或用户变化时清空内存 Map，再读取新用户的持久化数据。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":118,"end":138}]},
+    {"id":"memory-cache","label":"内存 Map（L1）","role":"cache","summary":"直接保存评分标准和评分记录，提供快速读取。","details":"scoreStdsCache 和 scoringRecordsCache 使用 Map 保存带 TTL 的缓存项。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":11,"end":18}]},
+    {"id":"local-storage","label":"localStorage（L2）","role":"persistence","summary":"按用户和缓存类型持久化仍然有效的缓存。","details":"Map 会转换成 JSON 数组 entries；空 Map 会移除对应 storage key。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":92,"end":110}]},
+    {"id":"cache-hit","label":"缓存命中","role":"decision","summary":"未过期评分标准直接返回，不调用 API。","details":"默认读取会拒绝过期项，并在发现过期时惰性删除。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":208,"end":218}]},
+    {"id":"request-dedupe","label":"请求去重","role":"concurrency","summary":"同一标准已有进行中请求时复用其 Promise。","details":"请求完成后 finally 删除 request map 中的标记。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":220,"end":239}]},
+    {"id":"scoring-api","label":"ScoringApi","role":"api","summary":"向评分标准详情接口发起 HTTP 请求。","details":"详情接口路径为 /scoring-standards/:standardId。","evidence":[{"path":"src/api/scoring.js","start":11,"end":13}]},
+    {"id":"write-back","label":"写回缓存","role":"cache","summary":"请求成功后同时写入内存和 localStorage。","details":"setScoreStdCache 记录 data、fetchedAt 和 expiredAt。","evidence":[{"path":"src/stores/modules/scoreStore.js","start":146,"end":161}]}
+  ],
+  "edges": [
+    {"id":"caller-to-hydrate","from":"page-caller","to":"hydrate-user","label":"调用前确保用户缓存已恢复","evidence":[{"path":"src/stores/modules/scoreStore.js","start":208,"end":212}]},
+    {"id":"hydrate-to-memory","from":"hydrate-user","to":"memory-cache","label":"加载有效 entries","evidence":[{"path":"src/stores/modules/scoreStore.js","start":129,"end":137}]},
+    {"id":"memory-to-hit","from":"memory-cache","to":"cache-hit","label":"检查未过期项","evidence":[{"path":"src/stores/modules/scoreStore.js","start":171,"end":184}]},
+    {"id":"miss-to-dedupe","from":"cache-hit","to":"request-dedupe","label":"未命中后检查进行中请求","evidence":[{"path":"src/stores/modules/scoreStore.js","start":214,"end":222}]},
+    {"id":"dedupe-to-api","from":"request-dedupe","to":"scoring-api","label":"没有相同请求时发起 API 调用","evidence":[{"path":"src/stores/modules/scoreStore.js","start":224,"end":224}]},
+    {"id":"api-to-write","from":"scoring-api","to":"write-back","label":"成功响应写回缓存","evidence":[{"path":"src/stores/modules/scoreStore.js","start":225,"end":231}]},
+    {"id":"write-to-storage","from":"write-back","to":"local-storage","label":"同步持久化","evidence":[{"path":"src/stores/modules/scoreStore.js","start":159,"end":160}]}
+  ],
+  "main_path": ["page-caller","hydrate-user","memory-cache","cache-hit","request-dedupe","scoring-api","write-back","local-storage"],
+  "omissions": [{"relationship":"评分记录 API 到 scoreStore","reason":"scoreStore 当前没有封装评分记录的 fetch 方法，只提供 set/get/clear。"}]
+}
