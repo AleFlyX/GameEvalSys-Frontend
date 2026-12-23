@@ -1,5 +1,7 @@
 # usePageAgent 使用文档
 
+> **2026-12-23（G07 / Wave 3）更新**：当前项目已把 Page Agent 改为**默认关闭的实验功能**：仅在 `VITE_ENABLE_PAGE_AGENT=true` 且配置合法 `VITE_PAGE_AGENT_BASE_URL` 时，管理员侧边栏才显示入口；点击后动态 import `page-agent`，异常隔离，关闭时不加载依赖/不发外部请求。源码不再硬编码端点或 API Key。当前实现、开关与风险以 [docs/dev/page-agent.md](../dev/page-agent.md) 为准；下文“用于其他项目”的示例仅作通用参考。
+
 ## 概述
 
 `usePageAgent` 是一个基于 `page-agent` SDK 的组合式函数（Composable），用于在页面中统一管理 AI 助手面板的显示与销毁。
@@ -34,7 +36,7 @@ npm install page-agent
 1. Composable 封装
 
 - 文件：`src/composables/usePageAgent.js`
-- 能力：创建 `PageAgent` 实例，展示面板，销毁面板
+- 能力：按 env 开关懒加载并创建 `PageAgent` 实例，展示/销毁面板；默认关闭时 `show()` 返回 `false`，不加载 `page-agent`；异常只告警不阻断主应用
 
 2. 布局层接入
 
@@ -44,7 +46,7 @@ npm install page-agent
 3. 触发入口
 
 - 文件：`src/layouts/components/side-bar/index.vue`
-- 能力：点击菜单项切换开关，并通过 `showAgent` 事件通知父组件
+- 能力：仅管理员且 Page Agent 可用时展示“使用PageAgent”入口，点击切换开关并通过 `showAgent` 事件通知父组件
 
 ## 完整安装与配置流程（用于其他项目）
 
@@ -96,8 +98,8 @@ export const usePageAgent = () => {
 
 说明：
 
-- 你当前项目里 `baseURL` 是硬编码地址；迁移到其他项目建议改为环境变量
-- `close` 中增加空值判断和实例清理，避免重复关闭时报错
+- 当前项目已移除硬编码地址，端点/密钥/模型全部来自 `VITE_PAGE_AGENT_*` 环境变量；默认关闭，仅受控环境显式开启
+- 当前项目的 `show()` 为异步懒加载并捕获异常；`close` 中增加空值判断和实例清理，避免重复关闭时报错
 
 ### 步骤 3：配置环境变量
 
@@ -108,7 +110,7 @@ VITE_PAGE_AGENT_BASE_URL=https://your-page-agent-endpoint
 VITE_PAGE_AGENT_API_KEY=NA
 ```
 
-如果你有生产环境，再补充 `.env.production`。
+如果你有生产环境，再补充 `.env.production`（默认保持 `VITE_ENABLE_PAGE_AGENT=false`，不要提交真实密钥）。
 
 ### 步骤 4：在布局层统一接入
 
@@ -175,12 +177,13 @@ npm run dev
 
 ## 与当前项目保持一致的最小迁移方案
 
-如果你希望完全按当前项目复制（不做环境变量改造），最小步骤如下：
+如果你希望按当前项目的隔离方式复制，最小步骤如下：
 
 1. 安装 `page-agent`
-2. 复制 `src/composables/usePageAgent.js`（保留原 `baseURL`）
-3. 在布局中引入 `usePageAgent`
-4. 在侧边栏新增“使用PageAgent”菜单，并通过事件控制显示/关闭
+2. 复制 `src/domain/pageAgent/config.js` 与 `src/composables/usePageAgent.js`（端点/开关均从 env 读取，默认关闭）
+3. 在布局中引入 `usePageAgent`，卸载时调用 `close()`
+4. 在侧边栏新增“使用PageAgent”菜单（仅管理员且开关开启时显示），并通过事件控制显示/关闭
+5. 测试页入口同时受 `VITE_SHOW_TEST_ROUTES=true` 与 Page Agent 开关控制
 
 ## 常见问题排查
 
@@ -226,6 +229,6 @@ npm run dev
 
 ## 建议
 
-- 建议将 `baseURL` 与 `apiKey` 统一放入环境变量，便于多环境切换
+- 端点与 API Key 必须放在环境变量中，且只在受控环境启用；不要提交真实密钥
 - 建议把 PageAgent 的开关放在布局层统一管理，避免多个页面各自创建实例
-- 建议保留一个测试页（如 `src/test/pages/agent.vue`）用于回归验证 SDK 能力
+- 测试页（如 `src/test/pages/agent.vue`）同样受开关控制，仅用于受控环境回归验证

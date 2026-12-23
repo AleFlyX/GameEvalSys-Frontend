@@ -5,7 +5,7 @@
 - 环境：本机 `node v26.13.1 / npm 12.2.3`；CI/`.nvmrc` 为 Node 24；`engines: ^20.19.0 || >=22.12.0`。**`npm audit` 必须使用可写 npm 缓存**（如 `npm_config_cache=/root/gameeval-sys/.work/npm-cache` 或全新可写目录）；只读缓存会导致 packument 拉取失败并产生假阳性（见 §8 复现注意事项）。
 - 基线结论（批 1 前，2026-12-23）：**直接生产依赖中有 3 个必须先处理**（`xlsx@0.18.5`、`axios@1.13.4`、`vite@7.3.1` 开发环境）；`npm audit` 共 **33 个漏洞包（1 low / 10 moderate / 18 high / 4 critical）**，直接依赖命中 axios/vue/xlsx（high）、echarts（moderate）、vite/vitest（critical）。**原审计阶段仅审计**：未修改 `package.json`、`package-lock.json`、未执行 `npm install`/`npm audit fix`；未重跑测试（Lead 提供基线：397 tests）。锁文件 515 个 `resolved` 均为 `registry.npmjs.org`（F01 修复已生效）。
 - **批 1 实施状态（2026-12-23，已实施，commit `e0732bb`）**：已实施**批 1 安全补丁**：`axios 1.23.0`、`vite 7.3.8`、`vue 3.5.48`、`echarts 6.1.0`、`element-plus 2.14.10`（同步更新 `package-lock.json`，515 个 resolved 仍全部为 `registry.npmjs.org`）。验证：`npm ci`（干净目录，warm cache）成功；`npm run test:gate` 20 files / 397 tests 通过；`npm run lint:check` 0；`npm run build` 成功（约 25.8s）；`npm audit` 由 33 降至 **23（1 low / 8 moderate / 10 high / 4 critical）**。
-- **残余风险复核（2026-12-24 实测，`npm audit --json` 23 项，与评审一致）**：逐包清单与归属见 **§2.5**，批次边界见 **§3**。关键更正：残余 **4 个 critical** 为 `cross-spawn`（传递，eslint/execa 链；`fixAvailable:true`）、`tinypool`（传递，vitest 链）、嵌套旧版 `vite@5.4.21`（`vitest/vite-node` 链；根 `vite@7.3.8` 已修复）、`vitest`（直接 devDependency，需 major）；`xlsx@0.18.5` 为 **high**（直接 prod，`fixAvailable:false`），不是 critical；其余 9 个 high（`brace-expansion`、`browserslist`、`flatted`、`js-yaml`、`minimatch`、`nanoid`、`rollup`、`ws`、`zod`）均为传递依赖且 `fixAvailable:true`。**尚未实施**：批 2（`xlsx` 替换 + 17 项非 major 残余修复）、批 3（`vitest@5.1.2`，清除 vitest/tinypool/嵌套 vite/vite-node/esbuild）；**`page-agent@1.12.4` + `zod@4.6.7` 升级与 G07（Issue #25）前端隔离均未实施**（本分支无 G07 代码，`usePageAgent` 仍硬编码外部端点）。**无 high/critical 以 risk-accept 结项**；批 2 完成前仅保留临时缓解（见 §2.5.4）。
+- **残余风险复核（2026-12-24 实测，`npm audit --json` 23 项，与评审一致）**：逐包清单与归属见 **§2.5**，批次边界见 **§3**。关键更正：残余 **4 个 critical** 为 `cross-spawn`（传递，eslint/execa 链；`fixAvailable:true`）、`tinypool`（传递，vitest 链）、嵌套旧版 `vite@5.4.21`（`vitest/vite-node` 链；根 `vite@7.3.8` 已修复）、`vitest`（直接 devDependency，需 major）；`xlsx@0.18.5` 为 **high**（直接 prod，`fixAvailable:false`），不是 critical；其余 9 个 high（`brace-expansion`、`browserslist`、`flatted`、`js-yaml`、`minimatch`、`nanoid`、`rollup`、`ws`、`zod`）均为传递依赖且 `fixAvailable:true`。**尚未实施**：批 2（`xlsx` 替换 + 17 项非 major 残余修复）、批 3（`vitest@5.1.2`，清除 vitest/tinypool/嵌套 vite/vite-node/esbuild）；**`page-agent@1.12.4` + `zod@4.6.7` 升级仍未实施**；G07（Issue #25）前端隔离已实现（移除硬编码端点、默认关闭、入口/测试路由按开关隐藏、懒加载与异常隔离，见 `docs/dev/page-agent.md`）。**无 high/critical 以 risk-accept 结项**；批 2 完成前仅保留临时缓解（见 §2.5.4）。
 - 说明：§1 的审计明细为**批 1 前基线（33 项）**记录，用于说明审计过程与批次依据；批 1 后的当前残余清单（23 项）以 §2.5/§3 为准。
 - 原始数据：`/root/gameeval-sys/.work/dep-audit/`（`fe-npm-audit.json`、`fe-npm-outdated.json`、`osv-fe-candidates.json`、`npm-meta/`、`fe-osv-candidates.log`）。
 
@@ -51,7 +51,7 @@ cd GameEvalSys-Frontend && npm audit --json > fe-npm-audit.json   # exit=1（存
 | `element-plus` | 2.13.1 | 2.14.10（2026-12-18） | prod | 2.14.10 将 `lodash`/`lodash-es` 依赖提升到 `^4.18.1`（修复 4.17.23 公告）；OSV 0 |
 | `@element-plus/icons-vue` | 2.3.2 | 2.3.2 | prod | 最新；OSV 0 |
 | `echarts` | 6.0.0 | 6.1.0（2026-05-19） | prod | **moderate** XSS（GHSA-fgmj-fm8m-jvvx，CVSS 6.1，`<6.1.0`）；6.1.0 OSV 0 |
-| `page-agent` | 1.6.2 | 1.12.4（2026-09-06） | prod | 1.12.4 OSV 0；审计时**未按环境变量关闭**（见 §2.4；G07 将实现默认关闭与 env 开关，尚未实施；依赖升级亦未实施），并带 `zod@^4` peer |
+| `page-agent` | 1.6.2 | 1.12.4（2026-09-06） | prod | 1.12.4 OSV 0；审计时**未按环境变量关闭**（见 §2.4；G07 已实现默认关闭与 env 开关，依赖升级仍未实施），并带 `zod@^4` peer |
 | `spark-md5` | 3.0.2 | 3.0.2 | prod | 用于分片上传；OSV 0 |
 | `xlsx` | 0.18.5 | 0.18.5（npm 最新，2022-03-24） | prod | **P0**：CVE-2023-30533 / CVE-2024-22363；npm 无修复版本；见 §2.1 |
 | `vite` | 7.3.1 | 7.3.8（7.x）/8.4.5（major） | dev | **critical** GHSA-p4f5-76q4-ffq7，7.3.8 修复；项目 `server.host:true` |
@@ -117,7 +117,7 @@ cd GameEvalSys-Frontend && npm audit --json > fe-npm-audit.json   # exit=1（存
 | 项 | 说明 | 建议 |
 |---|---|---|
 | `vitest@1.6.1` + `tinypool@0.8.4`（dev） | vitest critical CVE-2026-47429（仅在启用 Vitest UI server 时可被读取/执行文件；项目 `test:gate` 为 `vitest run`，未用 `--ui`）；tinypool 2×critical（原型污染→RCE gadget，需要控制 worker options，测试/开发环境）。`npm audit` 修复指向 `vitest@5.1.2`（major）。`vitest@3.2.7` 仍命中 1 moderate（CVE-2026-84373，`@vitest/mocker` 路径遍历，修复 4.1.11）且依赖 tinypool 1.1.1（仍 critical）→ 不作为目标。`vitest@4.1.12`、`5.1.2` OSV 均 0。 | 批 3：**vitest → 5.1.2**（Node 24/26 满足 engines；移除 vite 5.4.21/esbuild 0.21.5/tinypool 0.8.4 双栈），或 4.1.12 作为迁移折中。批 1 后仍为残余 critical（`vitest`/`tinypool`/嵌套 `vite`），见 §2.5 |
-| `page-agent@1.6.2` / `zod@4.3.6` | `zod` high DoS（`<4.6.6`）；`page-agent` 1.12.4 + zod 4.6.7 OSV 0。审计时 `usePageAgent` 直接 `new PageAgent({ baseURL: '<历史硬编码外部测试端点>', apiKey: 'NA' })`，**未按环境变量默认关闭**，管理员菜单可见；使用时会向外部测试端点发送页面/任务信息。**G07（Issue #25）计划移除硬编码端点并默认关闭**；当前分支尚无 G07 代码（`usePageAgent.js` 仍硬编码、`VITE_ENABLE_PAGE_AGENT` 未出现），尚未实施。 | `zod` 为残余 high（传递，`fixAvailable:true`）→ **批 2** 非 major 更新（显式 `zod@^4.6.7` 或更新锁文件；`page-agent@1.6.2` peer `^3.25.0 \|\| ^4.0.0` 允许，无需先升 page-agent）；`page-agent` 1.12.4 升级与 G07 前端隔离均未实施，作为 P1 单独批次/G07 跟踪（`npm audit` 未命中 `page-agent` 本身） |
+| `page-agent@1.6.2` / `zod@4.3.6` | `zod` high DoS（`<4.6.6`）；`page-agent` 1.12.4 + zod 4.6.7 OSV 0。审计时 `usePageAgent` 直接 `new PageAgent({ baseURL: '<历史硬编码外部测试端点>', apiKey: 'NA' })`，**未按环境变量默认关闭**，管理员菜单可见；使用时会向外部测试端点发送页面/任务信息。**G07（Issue #25）已实现前端隔离**：移除硬编码端点与密钥、默认关闭（`VITE_ENABLE_PAGE_AGENT`）、入口/测试路由按开关隐藏、懒加载动态 import、异常隔离（见 `docs/dev/page-agent.md`）；**依赖升级（page-agent 1.12.4 + zod 4.6.7）仍未实施**。 | `zod` 为残余 high（传递，`fixAvailable:true`）→ **批 2** 非 major 更新（显式 `zod@^4.6.7` 或更新锁文件；`page-agent@1.6.2` peer `^3.25.0 \|\| ^4.0.0` 允许，无需先升 page-agent）；`page-agent` 1.12.4 升级单独跟踪（`npm audit` 未命中 `page-agent` 本身）；G07 前端隔离已落地 |
 | `vue@3.5.27` / `@vue/server-renderer@3.5.27` | XSS 公告 GHSA-g2v6-rqmx-r4w6（≤3.5.41，high）；项目为纯客户端 SPA，未使用 SSR，实际暴露低。 | 批 1 **已实施**：升 vue 3.5.48（同 minor patch；audit 不再命中） |
 | `echarts@6.0.0` | XSS GHSA-fgmj-fm8m-jvvx（moderate，CVSS 6.1，`<6.1.0`）；图表 tooltip/标签内容可能来自后端数据（项目/用户/评分文本）。 | 批 1 **已实施**：升 echarts 6.1.0（同 major；audit 不再命中） |
 | `element-plus@2.13.1` + `lodash(-es)@4.17.23` | lodash high 代码注入（`_.template`）；应用未直接使用 `_.template`，但 element-plus 内部依赖；2.14.10 要求 lodash `^4.18.1`，可一并修复。 | 批 1 **已实施**：升 element-plus 2.14.10 + 带出 lodash/lodash-es 4.18.1（audit 不再命中） |
@@ -132,7 +132,7 @@ cd GameEvalSys-Frontend && npm audit --json > fe-npm-audit.json   # exit=1（存
 
 ### 2.4 额外发现（非依赖 CVE，但影响依赖暴露面）
 
-- `src/composables/usePageAgent.js` 将外部测试端点与 `apiKey: "NA"` 硬编码；`MainLayout.vue` 直接导入并实例化；`page-agent` 因此始终进入生产依赖与路由可发现菜单。按 G07（Issue #25）规划，应由环境变量默认关闭、仅受控环境启用；`page-agent` 仍为生产依赖，故 zod/DoS 需按生产依赖处置。**G07（Issue #25）计划实现前端隔离**：移除硬编码端点与密钥、默认关闭（`VITE_ENABLE_PAGE_AGENT`）、入口/测试路由按开关隐藏、懒加载动态 import、异常隔离。**当前状态（2026-12-24，本分支 `e0732bb`）**：G07 代码尚未落地（无 `VITE_ENABLE_PAGE_AGENT`，`usePageAgent.js` 仍硬编码端点/密钥）；`page-agent` 升级 1.12.4 与 `zod` 升级 4.6.7 亦未实施；`zod` 残余 high 归入批 2，G07 与 page-agent 升级单独跟踪。
+- `src/composables/usePageAgent.js` 原将外部测试端点与 `apiKey: "NA"` 硬编码；`MainLayout.vue` 直接导入并实例化；`page-agent` 因此始终进入生产依赖与路由可发现菜单。按 G07（Issue #25）应由环境变量默认关闭、仅受控环境启用；`page-agent` 仍为生产依赖，故 zod/DoS 需按生产依赖处置。**2026-12-24（G07 / Issue #25）已实现前端隔离**：移除硬编码端点与密钥、默认关闭（`VITE_ENABLE_PAGE_AGENT`）、入口/测试路由按开关隐藏、懒加载动态 import、异常隔离（见 `docs/dev/page-agent.md`）；**依赖升级（page-agent 1.12.4 + zod 4.6.7）仍未实施**，`zod` 残余 high 归入批 2，`page-agent` 升级单独跟踪。
 
 ### 2.5 批 1 后残余风险清单（2026-12-24 实测，与 `npm audit --json` 逐项一致）
 
@@ -323,7 +323,7 @@ npm audit --json > /root/gameeval-sys/.work/pr-logs/fix-frontend-f05-audit.json 
 | `pinia` 3.0.4 → **4.1.1** | 大版本；无安全驱动 | 独立评估 store 插件/API；不纳入本轮 |
 | `eslint` 9.39.2 → **10.17.0** | 大版本；Node engines `^20.19 || ^22.13 || >=24` 与 Node 24 兼容；9.x 最新 9.39.5 为无安全驱动的 patch | 需核对 `eslint-plugin-vue@10.7.0`、`@eslint/js@10` 与新 flat config；独立批 |
 | 其余非安全直接依赖（`@vitejs/plugin-vue` 6.0.3→6.1.2、`vite-plugin-vue-devtools` 8.0.5→8.2.1、`vite-plugin-mock-dev-server` 2.1.1→2.7.2、`unplugin-*`、`eslint-plugin-vue` 10.7.0→10.14.0（需改 `~10.7.0` 范围）、`prettier` 3.8.1→3.10.3、`globals`、`eslint-config-prettier` 等） | 无安全驱动 | 常规依赖维护；其中父包升级可帮助带出嵌套实例修复，但 §3.2.2 的 17 项均无需升级父包大版本即可完成。注意 `eslint-plugin-vue` 新规则可能新增 lint 错误，`prettier` 精确锁定变更需人工确认格式 diff |
-| `page-agent` 1.6.2 → 1.12.4 + G07 前端隔离（Issue #25） | 1.x 同 major；本分支无 G07 代码，`usePageAgent` 仍硬编码端点；`zod` 见批 2 | `npm audit` 未命中 `page-agent` 本身；升级需验证 PageAgent UI/API 与外部端点配置，G07 要求默认关闭、受控环境启用；单独批次/PR 跟踪，不纳入本轮残余漏洞清单 |
+| `page-agent` 1.6.2 → 1.12.4（G07 前端隔离已落地，Issue #25） | 1.x 同 major；`zod` 见批 2；G07 已实现默认关闭、受控环境启用与端点配置 | `npm audit` 未命中 `page-agent` 本身；升级需验证 PageAgent UI/API 与外部端点配置；单独批次/PR 跟踪，不纳入本轮残余漏洞清单 |
 
 ## 4. 未用依赖评估
 
@@ -362,7 +362,7 @@ npm audit --json > /root/gameeval-sys/.work/pr-logs/fix-frontend-f05-audit.json 
 - 未做漏洞 PoC；P0 风险链（xlsx→原型污染→axios gadget）为基于公告与代码路径的推断，非已利用事实。
 - OSV 仅查询了直接依赖 + 关键传递依赖（75 个 npm 坐标），未逐项查询全部 515 个传递包；结果时点 2026-12-23。
 - 未在 CI Node 24 环境实际安装/构建（本地 Node 26.13.1/npm 12.2.3）；npm 12 与 Node 24 自带 npm 11 的 allowScripts 行为差异见 F01 #2/#8。
-- `page-agent` 外部端点与数据流仅做代码静态观察；本分支尚未落地 G07 代码，未验证其请求内容与隐私影响（建议并入 G07/Issue #25）。
+- `page-agent` 外部端点与数据流仅做代码静态观察；G07 已实现默认关闭与环境变量端点配置，但未做真实端点联调，其请求内容与隐私影响仍未实测（建议后续验证）。
 - `npm outdated` 会随 registry 新版本变化；`wanted` 受 `package.json` 范围影响（如 `eslint-plugin-vue` 的 `~10.7.0`、`prettier` 的精确版本）。
 
 ## 8. 复现命令与关键输出
