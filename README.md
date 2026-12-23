@@ -57,7 +57,7 @@ npm run dev
 - `/api/v1` → `http://localhost:8080`（转发时去掉 `/api/v1` 前缀，对应 Java 后端）
 - `/api/upload` → `http://localhost:3001`（对应 `upload-bff`，本地需另行启动）
 
-开启 mock（可选）：在本地 `.env.development` 设置 `VITE_USE_MOCK=true`，mock 数据位于 `mock/`。
+开启 mock（可选）：在本地 `.env.development.local`（已被 `.gitignore` 忽略）设置 `VITE_USE_MOCK=true`，mock 数据位于 `mock/`。
 
 ### 3. 生产构建
 
@@ -106,7 +106,7 @@ npm run quality:check  # 语法检查 + ESLint + 测试
 
 ## 环境变量
 
-在项目根目录参考 `.env.template`；已跟踪的 `.env.development`、`.env.production` 仅保留非敏感默认值，本地覆盖与敏感值放到被 `.gitignore` 忽略的 `.env.<mode>.local`（如 `.env.production.local`）、`.env.local` 或 `upload-bff/.env`。**不要提交任何真实密钥、token 或生产地址**。
+在项目根目录参考 `.env.template`；已跟踪的 `.env.development`、`.env.production` 仅保留非敏感默认值。需要覆盖某个 mode 的默认值时使用 `.env.<mode>.local`（如 `.env.production.local`，优先级高于 `.env.<mode>`）；其他本地值可放 `.env.local`，上传 BFF 的密钥放 `upload-bff/.env`。上述本地文件均已被 `.gitignore` 忽略。**不要提交任何真实密钥、token 或生产地址**。
 
 | 变量名 | 说明 | 默认值 |
 | --- | --- | --- |
