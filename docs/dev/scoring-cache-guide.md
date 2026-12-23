@@ -1,5 +1,7 @@
 # 评分模块缓存说明（Pinia + Map + localStorage）
 
+> **2026-12-23（G05 / Wave 3）更新**：登出/切换清理、`guest`/`pending-user` 隔离、旧代际响应丢弃、失败/重试与 TTL 语义已按新口径实现。本文为评分模块使用说明，完整缓存清单与边界以 [app-cache.md](app-cache.md) 为准。
+
 ## 1. 目标
 
 评分模块缓存主要解决三个问题：
@@ -41,7 +43,7 @@
 2. `game-evaluate:score-cache:v1:{userId}:score-standards`
 3. `game-evaluate:score-cache:v1:{userId}:scoring-records`
 
-`v1` 是缓存 schema 版本，后续结构变化可通过升级版本整体失效旧缓存。
+`v1` 是缓存 schema 版本，后续结构变化可通过升级版本整体失效旧缓存。`{userId}` 实际为 `userCacheScope` 解析的 `<namespace>`：无 token 为 `guest`，有 token 且有 `userInfo.id` 为 `<userId>`，有 token 但 id 未水合为 `pending-user`（仅内存，不落 localStorage）。登出/切换/多标签外部退出会清理全部已登记的用户缓存 key。
 
 ---
 
@@ -74,6 +76,11 @@
 1. 清理当前 `projectId + groupId` 的评分详情缓存。
 2. 触发父组件刷新。
 3. 父组件可按项目清理该项目下全部评分记录缓存后再拉新数据。
+
+其他主动失效：
+
+- 编辑打分标准成功后清理该 `standardId` 的打分标准详情缓存。
+- 项目编辑保存、启用/禁用成功后清理该 `projectId` 的项目详情缓存。
 
 ### 5.2 被动失效
 
@@ -137,4 +144,4 @@
 
 1. 增加 LRU 上限，控制 localStorage 体积。
 2. 接入 `updatedAt`/`etag` 做更精细的后台校验。
-3. 在登录/登出时显式清理当前用户缓存。
+3. 登录/登出/切换时显式清理用户缓存（**已实现**，见 [app-cache.md](app-cache.md)）。

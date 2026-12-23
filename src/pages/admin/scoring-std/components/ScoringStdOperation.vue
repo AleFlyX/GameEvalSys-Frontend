@@ -37,6 +37,7 @@ import ScoringStdForm from './ScoringStdForm.vue';
 
 import { ScoringApi } from '@/api/scoring';
 import { useLoading } from '@/composables/useLoading';
+import { useScoreStore } from '@/stores/modules/scoreStore';
 import { buildScoringStandardPayload } from '@/utils/scoringStandard';
 
 const props = defineProps({
@@ -66,6 +67,7 @@ const emits = defineEmits(['update:visible', 'refresh']);
 
 const formRef = ref(null);
 const isSubmitting = ref(false);
+const scoreStore = useScoreStore();
 
 const handleClose = () => {
   emits('update:visible', false);
@@ -106,6 +108,8 @@ const handleConfirm = async () => {
       ElMessage.success('打分标准创建成功');
     } else if (props.editMode) {
       await ScoringApi.updateScoringStandards(props.standardId, formData);
+      // 标准内容已修改：失效对应详情缓存，避免后续打分/统计读到旧指标
+      scoreStore.clearScoreStdCache(props.standardId);
       ElMessage.success('打分标准更新成功');
     }
     emits('refresh', true);
