@@ -90,7 +90,7 @@ Git/Agent operating rules：
 
 - 除非任务明确要求或负责人指示，Agent 不要自行 `git commit`/`git push`；多个 Agent 共享工作树时，改动留在工作树由负责人统一提交。
 - 禁止 `git push --force`、重写共享历史、`git reset --hard`、`git clean -fdx`、`git stash`/`git checkout` 丢弃他人改动；需要切换分支/提交时使用独立 worktree 或先与负责人确认。
-- 不要提交 `.env`、`deploy/**/.env`、`upload-bff/.env`、`.eslintcache`、`deploy/dist`、`deploy/cd/dist`、`node_modules` 以及自动生成的 `src/auto-imports.d.ts`、`src/components.d.ts` 等本地产物。
+- 不要提交 `.env`、`deploy/**/.env`、`upload-bff/.env`、`.env.local`、`.env.*.local`、`.eslintcache`、`deploy/dist`、`deploy/cd/dist`、`node_modules` 以及自动生成的 `src/auto-imports.d.ts`、`src/components.d.ts` 等本地产物（`.env` 已在 `.gitignore` 中按任意层级忽略，`.env.local`/`.env.*.local` 由 `*.local` 覆盖；可用 `git check-ignore -v <file>` 验证）。
 
 ## Security & Agent-Specific Restrictions
 
@@ -104,7 +104,7 @@ Git/Agent operating rules：
 
 **凭据与数据**：
 
-- Do not commit secrets. Use `.env.template` / `upload-bff/.env.example` as the reference for required environment variables and keep local values in ignored `.env*` files. 不要提交或回显 `JWT_SECRET`、`FILE_RECEIPT_SECRET`、数据库/Redis 密码、access/refresh token、Cookie、`sid`、真实用户信息或生产地址；`FILE_RECEIPT_SECRET` 至少 32 字符且只放在宿主机/密钥管理中。
+- Do not commit secrets. Use `.env.template` / `upload-bff/.env.example` / `deploy/**/.env.template` as the reference for required environment variables; keep local secret values in ignored env files (`.env`、`.env.local`、`.env.*.local`、`upload-bff/.env`、`deploy/**/.env`，已由 `.gitignore` / `deploy/.gitignore` 覆盖，可用 `git check-ignore -v <file>` 验证). 已跟踪的 `.env.development`、`.env.production` 仅保留非敏感默认值，不要写入真实密钥。 不要提交或回显 `JWT_SECRET`、`FILE_RECEIPT_SECRET`、数据库/Redis 密码、access/refresh token、Cookie、`sid`、真实用户信息或生产地址；`FILE_RECEIPT_SECRET` 至少 32 字符且只放在宿主机/密钥管理中。
 - 示例、测试、截图、日志、Issue/PR 描述中同样不得包含真实凭据或真实用户数据。
 - 修改 `deploy/`、`.github/workflows/`、`package*.json`、`src/` 前先确认任务写作用域与负责人；`frontend-infra`/`frontend-auth`/`frontend-route` 等并行任务的文件不要互相覆盖，冲突时通过负责人协调。
 - 不要在 `deploy/cd`、`.github/workflows` 中引入 `pull_request`/fork 可触发的部署路径，不要把仓库/分支信任条件放宽到非 `AleFlyX/GameEvalSys-Frontend` 的 `main`。

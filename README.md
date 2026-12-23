@@ -18,7 +18,7 @@
 - RBAC 权限控制：支持 `super_admin`、`admin`、`scorer`、`normal` 四类角色；路由按 `meta.roles` 与 `meta.permissionCodes`（any）/`permissionCodesAll`（all）校验，权限来自 `/auth/me` 水合的 profile，要求权限但用户权限为空时拒绝；前端仅做页面访问控制，后端仍是授权权威
 - 管理功能：用户管理、评审队伍管理、项目管理、项目受审队伍管理、打分标准管理、菜单管理（含 SQL 预览）、在线用户管理
 - 业务功能：项目打分、打分标准/记录缓存、平台统计、项目统计、作业提交（大文件分片上传）
-- 缓存与诊断：`scoreStore`/`projectStore` 按会话身份隔离、登出/切换/多标签退出清理、失败不写坏缓存、旧代际响应丢弃；主 axios 实例携带 `X-Request-Id` 并在错误日志/提示中输出请求 ID（见 [docs/dev/app-cache.md](docs/dev/app-cache.md)、[docs/dev/request-id.md](docs/dev/request-id.md)）
+- 缓存与诊断：`scoreStore`/`projectStore` 按会话身份隔离、登出/切换/多标签退出清理、失败不写坏缓存，请求在途期间身份变化后旧身份响应不得写入当前身份缓存；主 axios 实例携带 `X-Request-Id` 并在错误日志/提示中输出请求 ID（见 [docs/dev/app-cache.md](docs/dev/app-cache.md)、[docs/dev/request-id.md](docs/dev/request-id.md)）
 - 实验功能：Page Agent 默认关闭，仅受控环境通过 `VITE_ENABLE_PAGE_AGENT=true` + 合法端点开启（见 [docs/dev/page-agent.md](docs/dev/page-agent.md)）
 - 监控：`super_admin` 可查看服务器监控与在线用户（SSE 实时流 + 降级轮询）
 - 上传网关：`upload-bff/` 独立 Node/Express 服务，负责分片/直传、合并落盘、鉴权、限流与文件回执
@@ -96,7 +96,7 @@ npm run format          # Prettier 格式化 src/
 ```bash
 cd upload-bff
 npm ci
-cp .env.example .env   # 按需填写，至少为回执签发配置 FILE_RECEIPT_SECRET（>=32 字符）
+cp .env.example .env   # 已被 .gitignore 忽略；按需填写，至少为回执签发配置 FILE_RECEIPT_SECRET（>=32 字符）
 npm run dev            # 默认 3001；生产可用 npm start
 npm test               # node --test
 npm run quality:check  # 语法检查 + ESLint + 测试
@@ -106,7 +106,7 @@ npm run quality:check  # 语法检查 + ESLint + 测试
 
 ## 环境变量
 
-在项目根目录按需创建/修改 `.env.development`、`.env.production`（参考 `.env.template`）。**不要提交任何真实密钥、token 或生产地址**。
+在项目根目录参考 `.env.template`；已跟踪的 `.env.development`、`.env.production` 仅保留非敏感默认值，本地覆盖与敏感值放到被 `.gitignore` 忽略的 `.env.<mode>.local`（如 `.env.production.local`）、`.env.local` 或 `upload-bff/.env`。**不要提交任何真实密钥、token 或生产地址**。
 
 | 变量名 | 说明 | 默认值 |
 | --- | --- | --- |
@@ -265,7 +265,7 @@ npm run quality:check  # 语法检查 + ESLint + 测试
 ├─ mock                    # mock 数据（VITE_USE_MOCK=true）
 ├─ public                  # 静态文件
 ├─ .github                 # workflows、PR 模板、AI 指令
-└─ .env.*                  # 环境变量模板（真实 .env 不提交）
+└─ .env.*                  # 环境变量模板（真实 .env、upload-bff/.env 不提交）
 ```
 
 ## 构建、CI/CD 与部署
@@ -354,7 +354,7 @@ docker compose up -d --build --remove-orphans
 3. **`src/router/modules/testRoutes.js` 未被引用**：`router/index.js` 未引入该文件，且其引用的 `@/test/pages/uploadFile.vue` 不存在；测试组件实际通过 `routeMap` 在 `VITE_SHOW_TEST_ROUTES=true` 时注册。建议清理或修复。
 4. **`deploy/manual/.env.template` 缺少回执变量**：未包含 `FILE_RECEIPT_SECRET`、`FILE_RECEIPT_TTL_SECONDS`、`FILE_RECEIPT_ISSUER`、`FILE_RECEIPT_AUDIENCE`；按模板启动时 direct/merge 签发回执会返回 503 `FILE_RECEIPT_SECRET_INVALID`。部署前须在宿主机 `.env` 补充（`FILE_RECEIPT_SECRET` ≥32 字符，只放宿主机/密钥管理）；建议后续在模板中补占位符。
 5. **CD 当前不可执行**：self-hosted runner 已废弃、暂无替代；`cd.yml` 保留为将来配置且未在真实 runner 验证。当前发布/回滚走 `docs/operations/release-rollback.md` 的手工 `deploy/cd`（已验证 artifact）或 `deploy/manual`；恢复 runner 前不要触发 `cd.yml`（历史 queued run 处理见发布手册第 0 节）。
-6. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 已按会话身份隔离，登出/`clearUserStore`/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；失败不写坏缓存、旧代际响应按 `SESSION_SUPERSEDED` 丢弃。缓存为明文 localStorage，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内。详见 [docs/dev/app-cache.md](docs/dev/app-cache.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7.4、11 节。
+6. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 已按会话身份隔离，登出/`clearUserStore`/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；失败不写坏缓存；请求在途期间若会话身份变化（退出/切换/多标签外部退出/重新登录），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存为明文 localStorage，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内。详见 [docs/dev/app-cache.md](docs/dev/app-cache.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7.4、11 节。
 7. **Page Agent 实验功能（G07）**：默认关闭，需 `VITE_ENABLE_PAGE_AGENT=true` 且配置合法 `VITE_PAGE_AGENT_BASE_URL` 才启用；管理端入口仅管理员可见，测试路由需同时开启 `VITE_SHOW_TEST_ROUTES=true`。`page-agent@1.6.2` 与 `zod` 的审计风险未在本轮升级处理；启用前需确认端点与数据授权，不要在生产默认开启。详见 [docs/dev/page-agent.md](docs/dev/page-agent.md)。
 8. **请求 ID 覆盖范围（G06-F）**：主 `src/utils/request.js` 与 `refreshClient` 已接入 `X-Request-Id`；`src/api/monitor.js`、`src/api/submission.js` 上传客户端尚未接入。后端 filter/CORS/MDC 由并行任务 `backend-obs` 实现，合并后需联调确认 CORS 暴露响应头与日志检索。详见 [docs/dev/request-id.md](docs/dev/request-id.md)。
 

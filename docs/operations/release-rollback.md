@@ -93,7 +93,7 @@
      --expected-ref refs/heads/main --expected-run-id <RUN_ID>
    ```
    `--repo-dir` 指向的 git checkout 的 `HEAD` 必须等于 `<FULL_SHA>`；`expected-run-id` 为产生该 artifact 的 CI run。
-3. **环境变量校验**：`/opt/gameevaluate-cd/.env` 必须包含 `deploy/cd/nginx.conf` 中所有 `${...}` 变量（当前 `deploy/cd/.env.template` 列出的 `NGINX_*`），`deploy/manual/.env` 还需包含 BFF 变量与 `FILE_RECEIPT_*`；不含真实密钥的变量清单见 `deploy/README.md`。修改后通过 `docker compose up -d --build` 重新创建容器生效。
+3. **环境变量校验**：`/opt/gameevaluate-cd/.env` 必须包含 `deploy/cd/nginx.conf` 中所有 `${...}` 变量（当前 `deploy/cd/.env.template` 列出的 `NGINX_*`），`deploy/manual/.env` 还需包含 BFF 变量与 `FILE_RECEIPT_*`；不含真实密钥的变量清单见 `deploy/README.md`。修改后在对应目录（`deploy/cd` 或 `deploy/manual`）执行 `docker compose up -d --build` 重新创建容器生效。
 4. **静态回退语义**：`try_files $uri $uri/ /index.html` 会让不存在的 `/assets/*` 返回 `index.html`（HTTP 200、`text/html`）。因此**不能只看 HTTP 200** 判断回滚/资源是否正确；必须比对 `index.html`/资源内容 hash 或 Content-Type。
 5. **缓存**：当前 nginx 未对 `index.html` 设置显式 `Cache-Control`。回滚后浏览器或上游缓存可能仍持有旧 `index.html`，导致请求旧 hash 资源（命中静态回退得到 HTML 200 → MIME 错误/白屏）。发布/回滚后需强刷或通知用户刷新；反向代理/CDN 若缓存 HTML，需同步清理。后续可考虑对 `index.html` 增加 `no-cache`（当前未配置，属后续改进项）。
 
@@ -166,6 +166,8 @@ docker compose up -d --build --remove-orphans
 > 两条路径均需遵守第 2 节的兼容规则与 3.2 的发布前准备；`deploy/cd` 与 `deploy/manual` 不可同时运行。
 
 ### 4.3 发布/回滚后验证（必须）
+
+以下 `docker compose` 命令需在对应部署目录执行（`deploy/cd` 或 `deploy/manual`，与 CD workflow 中 `working-directory: ${{ github.workspace }}/deploy/cd` 的做法一致）；其余 `curl`/`ls` 命令与目录无关。
 
 ```bash
 # 1) 容器状态与运行 commit（CD 或带 DEPLOY_COMMIT_SHA 的手工 deploy/cd 部署应有 revision 标签；
@@ -243,6 +245,8 @@ CD 会重新校验该 run（可信仓库、`push`、`main`、CI 工作流、`suc
 适用于 CD 不可用（当前 runner 已废弃）、runner 故障、需要绕过 workflow 但仍使用已验证产物的情况。以下命令在**非生产演练环境先验证**；生产执行需审批。
 
 > 重要：CD 部署的容器由 runner 工作区中的 compose 创建，不一定对应你当前手动打开的仓库目录。操作前先用 `docker inspect <container> --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'` 确认生产容器对应的 compose 工作目录，再在该目录或目标 worktree 操作；不要在两个目录同时对同名容器执行 `up`。
+>
+> 工作目录约定：下面 0)–1) 在当前仓库根目录执行（若生产容器来自 CD runner 工作区等其他目录，先按上面的提示切到实际工作目录并相应调整相对路径）；2)–5) 在目标 worktree 根目录执行；6) 进入目标 worktree 的 `deploy/cd` 执行（仓库根目录没有 compose 文件）。
 
 ```bash
 # 0) 记录当前状态（只读；不要输出 env 内容）
@@ -261,6 +265,7 @@ git worktree add /opt/gameevaluate-rollback/<TARGET_SHA> <TARGET_SHA>
 cd /opt/gameevaluate-rollback/<TARGET_SHA>
 
 # 3) 下载目标 CI run 的 artifact 并放置到 deploy/cd/dist
+mkdir -p deploy/cd/dist
 gh run download <RUN_ID> -R AleFlyX/GameEvalSys-Frontend -n build-output -D deploy/cd/dist
 
 # 4) 校验 artifact 与目标 commit / run 一致
@@ -275,19 +280,22 @@ git diff <TARGET_SHA>..<CURRENT_SHA> -- deploy/cd
 # 不要打印 .env 内容，不要覆盖无关配置。
 
 # 6) 重新构建并启动（带 SHA/run id 以便标签可追溯）
+#    仓库根目录没有 compose 文件，需进入 deploy/cd（与 CD 的 working-directory 一致，compose project 名同为 cd）；
+#    该 compose 的 env_file 为宿主机绝对路径 /opt/gameevaluate-cd/.env，worktree 内无需再复制 .env
+cd deploy/cd
 DEPLOY_COMMIT_SHA=<FULL_40_CHAR_SHA> DEPLOY_RUN_ID=<RUN_ID> \
   docker compose up -d --build --remove-orphans
 ```
 
-随后按 4.3 验证；确认 `deploy/cd/dist/index.html` hash 与下载 artifact 一致、`curl /build-meta.json` 的 `commitSha` 为目标 SHA、容器 revision 标签为目标 SHA。
+随后按 4.3 验证（此时工作目录为 `deploy/cd`，可直接执行其中的 `docker compose` 命令）；确认 `deploy/cd/dist/index.html` hash 与下载 artifact 一致、`curl /build-meta.json` 的 `commitSha` 为目标 SHA、容器 revision 标签为目标 SHA。
 
 ### 5.4 方式 C（当前可用）：历史版本/手工回滚 `deploy/manual`
 
 当目标版本早于 F02（无 `build-meta.json`）、artifact 已过期，或生产使用 `deploy/manual` 时（也是 CD 不可用且需要上传 BFF 时的回滚路径）：
 
-1. 在独立 worktree 检出目标 commit（`git worktree add /opt/gameevaluate-manual-<SHA> <SHA>`），保留现有 `deploy/manual/.env`（含密钥与 `FILE_RECEIPT_SECRET`，不要提交/打印）。
-2. 如需停掉 CD 部署的容器，先确认同为 `gameevaluate-frontend` 容器并停止/移除 `deploy/cd` 那套（`cd deploy/cd && docker compose down --remove-orphans`），避免端口/容器名冲突；不要 `down -v`（会删除上传卷）。
-3. 在目标 commit 的 `deploy/manual` 下执行 `docker compose up -d --build --remove-orphans`；若使用“本地 dist”备选，先在目标 commit 上 `npm ci && npm run build`。
+1. 在独立 worktree 检出目标 commit（`git worktree add /opt/gameevaluate-manual-<SHA> <SHA>`），并把当前在用的 `deploy/manual/.env` 复制到目标 worktree 的 `deploy/manual/.env`（含密钥与 `FILE_RECEIPT_SECRET`，不要提交/打印；新 worktree 不会自带未跟踪的 `.env`）。
+2. 如需停掉 CD 部署的容器，先确认同为 `gameevaluate-frontend` 容器，再在运行 `deploy/cd` 的仓库/工作目录执行 `cd deploy/cd && docker compose down --remove-orphans`，避免端口/容器名冲突；不要 `down -v`（会删除上传卷）。
+3. 在目标 worktree 的 `deploy/manual` 下执行 `cd /opt/gameevaluate-manual-<SHA>/deploy/manual && docker compose up -d --build --remove-orphans`（该 compose 的 `env_file` 为相对路径 `.env`）；若使用“本地 dist”备选，先在目标 worktree 根执行 `npm ci && npm run build`。
 4. 确认 BFF 版本与回执配置：`upload-bff` 源码随目标 commit 一同构建；`FILE_RECEIPT_SECRET`/`JWT_SECRET`/`CORS_ORIGIN` 与前后端一致；旧版 BFF 若不签发回执/不支持会话，Java 提交可能失败。若需要旧 BFF 行为，需评估 Java `/submissions` 对 `fileReceipt` 的要求。
 5. 按 4.3 验证（manual 无 `build-meta.json`，跳过；检查 `/health`、`/readyz`、上传代理与 SPA 资源）；记录回滚 commit、时间、原因与验证结果。
 
@@ -295,7 +303,7 @@ DEPLOY_COMMIT_SHA=<FULL_40_CHAR_SHA> DEPLOY_RUN_ID=<RUN_ID> \
 
 ### 5.5 再次切回（Re-rollback）与清理
 
-- 手工方式回滚后如需切回：将 `deploy/cd/dist.before-*` 改回 `deploy/cd/dist`（或重新下载原 artifact 并校验），再用对应 commit 的配置 `docker compose up -d --build`，验证 SHA/内容。
+- 手工方式回滚后如需切回：将 `deploy/cd/dist.before-*` 改回 `deploy/cd/dist`（或重新下载原 artifact 并校验），再在对应 commit 的 `deploy/cd` 目录下用 `docker compose up -d --build` 重建，验证 SHA/内容。
 - 保留的 `dist.before-*`、`gameevaluate-frontend:before-*` 镜像和部署记录按保留策略清理（人工确认后）；不要在未确认时删除上传卷、部署历史或旧镜像标签。
 - 隔离演练的容器/网络/镜像须在演练后清理；生产容器不要在演练中触碰。
 
@@ -320,8 +328,8 @@ DEPLOY_COMMIT_SHA=<FULL_40_CHAR_SHA> DEPLOY_RUN_ID=<RUN_ID> \
 
 1. 下载当前 artifact（`gh run download 51305116710 -n build-output`）到隔离目录；校验 `index.html`、`assets/` 存在（`deploy/dist` 与 artifact 逐文件一致）。
 2. 在隔离目录构建上一版本（`git archive 82bf8a69` → 链接当前 `node_modules` → `npm run build`），产物与当前 artifact 资源 hash 不同（例如当前 `index-CakINL9v.js`，上一版 `index-C2_GyRQr.js`）。
-3. 用 `git archive` 分别取出两个 commit 的 `deploy/cd/`，把各自产物放到 `deploy/cd/dist`；为避免与生产冲突，仅在**演练副本**中修改 compose：镜像 `gameevaluate-frontend:drill`、容器名 `gameevaluate-frontend-drill`、端口 `127.0.0.1:18999:8080`、`env_file: ./.env`（从 `.env.template` 复制，未使用生产 `.env`）。两个 commit 的 `deploy/cd` diff 为空。
-4. 启动“当前”部署：`docker compose up -d --build --remove-orphans`；验证：
+3. 用 `git archive` 分别取出两个 commit 的 `deploy/cd/`，把各自产物放到 `deploy/cd/dist`；为避免与生产冲突，仅在**演练副本**中修改 compose：镜像 `gameevaluate-frontend:drill`、容器名 `gameevaluate-frontend-drill`、端口 `127.0.0.1:18999:8080`、`env_file: ./.env`（从 `.env.template` 复制，未使用生产 `.env`）。两个 commit 的 `deploy/cd` diff 为空。演练时第 4–7 步均在各自副本的 `deploy/cd` 目录执行。
+4. 启动“当前”部署（在演练副本的 `deploy/cd` 下）：`docker compose up -d --build --remove-orphans`；验证：
    - `curl http://127.0.0.1:18999/` 返回当前 `index.html`，SHA-256 与 artifact 一致（`7b306386...`），引用 `/assets/index-CakINL9v.js`；
    - `/`、`/index.html`、`/assets/index-CakINL9v.js`、`/assets/index-6FcrKSp7.css`、`/some/spa/route` 均 200 且 Content-Type 正确（JS `application/javascript`、CSS `text/css`、路由回退 `text/html`）；
    - 容器内 `/usr/share/nginx/html/index.html` 与 artifact 一致；nginx 渲染出 `listen 8080`、`try_files ... /index.html`、`proxy_pass http://host.docker.internal:8899`。
@@ -331,7 +339,7 @@ DEPLOY_COMMIT_SHA=<FULL_40_CHAR_SHA> DEPLOY_RUN_ID=<RUN_ID> \
    - `dist.rollback-9d352c8` 完整保留，可再次切回。
 6. 再次切回当前版本（re-rollback）：把保留的 `dist.rollback-9d352c8` 复制回 `dist`，重新 `docker compose up -d --build`；`index.html` SHA-256 回到 `7b306386...`，引用 `index-CakINL9v.js`。
 7. 清理：`docker compose down --remove-orphans`（仅移除演练容器/网络）；确认无 `gameevaluate` 演练容器残留。
-8. 额外验证 F02 后的 `deploy/cd/docker-compose.yml` 标签机制：在隔离副本中使用当前 `deploy/cd` 配置（保留 `org.opencontainers.image.revision`/`com.gameeval.ci-run-id` 标签与 `/opt/gameevaluate-cd/.env` 引用），仅替换镜像名/容器名/端口/env 文件路径，执行 `DEPLOY_COMMIT_SHA=9d352c839769e8b00b85a38f4b03b526e8e4ac41 DEPLOY_RUN_ID=51305116710 docker compose up -d --build`；`docker inspect` 验证容器标签为 `revision=9d352c83...`、`run=51305116710`，随后 `down --remove-orphans`。该步骤说明 CD 的容器 revision 校验依赖的标签注入方式可用。
+8. 额外验证 F02 后的 `deploy/cd/docker-compose.yml` 标签机制：在隔离副本的 `deploy/cd` 下使用当前 `deploy/cd` 配置（保留 `org.opencontainers.image.revision`/`com.gameeval.ci-run-id` 标签；按演练隔离要求仅替换镜像名/容器名/端口与 `env_file` 为演练值，使用 `./.env` 而不使用生产 `/opt/gameevaluate-cd/.env`），执行 `DEPLOY_COMMIT_SHA=9d352c839769e8b00b85a38f4b03b526e8e4ac41 DEPLOY_RUN_ID=51305116710 docker compose up -d --build`；`docker inspect` 验证容器标签为 `revision=9d352c83...`、`run=51305116710`，随后 `docker compose down --remove-orphans`。该步骤说明 CD 的容器 revision 校验依赖的标签注入方式可用。
 
 结论：在隔离环境中，`deploy/cd` 的部署、替换 `dist`、重建容器、内容级校验与回滚/再次切回均可复现；容器 revision 标签注入已验证；`build-meta.json` 的写入/校验脚本已在本地以 `npm run ci:write-build-meta` + `npm run ci:verify-build-meta` 验证（commit `9d352c8...`、`runId=local` 通过），但真实 CD 中的 artifact 校验与部署链路需在 F02 合并且人工触发一次受控演练后确认（见 6.4）。本次回滚演练使用的旧 artifact 无 `build-meta.json`，手工校验以文件 hash/内容为准。
 
