@@ -10,9 +10,9 @@
     "lint": "eslint . --fix --cache",
     "lint:check": "eslint . --cache",
     "lint:check:base": "eslint . --cache --rule \"no-unused-vars: off\" --rule \"vue/multi-word-component-names: off\"",
-    "test:unit": "vitest",
-    "test:gate": "npm run test:unit --if-present",
-    "quality:check": "npm run lint:check:base && npm run test:gate && npm run build",
+    "test:unit": "vitest run",
+    "test:gate": "vitest run",
+    "quality:check": "npm run lint:check && npm run test:gate && npm run build",
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
