@@ -1,7 +1,16 @@
 // 本地的 componentCode -> 组件 映射表
 // 后端返回的 componentCode 应当映射到这里的条目
-// 未命中的 componentCode 会返回 404 页面作为兜底，避免运行时报错
+// 未命中的 componentCode 会返回 404 页面作为兜底，避免运行时报错，并输出可定位的诊断日志
 const NotFound = () => import('@/pages/public/404/NotFound.vue');
+
+// 标记 404 兜底组件，供 converter 识别“未知组件”并在 meta 上做诊断标记（不依赖模块互相导入）
+const ROUTE_FALLBACK_COMPONENT_FLAG = Symbol.for('gameeval.dynamicRoute.componentFallback');
+Object.defineProperty(NotFound, ROUTE_FALLBACK_COMPONENT_FLAG, {
+  value: true,
+  enumerable: false,
+  configurable: false,
+  writable: false,
+});
 
 export const routeMap = {
   // 后端应使用这些 componentCode 与前端约定
@@ -48,10 +57,71 @@ if (import.meta.env.VITE_SHOW_TEST_ROUTES === 'true') {
   routeMap.submission = routeMap['normal-submission'];
 }
 
-export function mapComponent(componentCode) {
+const DIAGNOSTIC_VALUE_MAX_LENGTH = 120;
+
+/**
+ * 冲洗诊断字段：仅输出白名单字段，截断超长值，避免把完整后端节点或敏感数据写入日志
+ * @param {*} value
+ * @returns {string}
+ */
+function formatDiagnosticValue(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  return text.length > DIAGNOSTIC_VALUE_MAX_LENGTH
+    ? `${text.slice(0, DIAGNOSTIC_VALUE_MAX_LENGTH)}...`
+    : text;
+}
+
+/**
+ * 判断 componentCode 是否在本地映射表中
+ * @param {string} componentCode
+ * @returns {boolean}
+ */
+export function isKnownComponentCode(componentCode) {
+  if (!componentCode) return false;
+  return Object.prototype.hasOwnProperty.call(routeMap, componentCode);
+}
+
+/**
+ * 判断组件是否为 404 兜底组件
+ * @param {*} component
+ * @returns {boolean}
+ */
+export function isFallbackComponent(component) {
+  return Boolean(component && component[ROUTE_FALLBACK_COMPONENT_FLAG] === true);
+}
+
+/**
+ * 输出未知 componentCode 的可定位诊断日志
+ * 仅包含 componentCode / menuCode / routeName / path，便于定位后端菜单配置与前端映射不一致。
+ * @param {string} componentCode
+ * @param {object} [context]
+ */
+export function warnUnknownComponentCode(componentCode, context = {}) {
+  const details = [
+    `componentCode=${formatDiagnosticValue(componentCode)}`,
+    context?.menuCode ? `menuCode=${formatDiagnosticValue(context.menuCode)}` : '',
+    context?.routeName ? `routeName=${formatDiagnosticValue(context.routeName)}` : '',
+    context?.path ? `path=${formatDiagnosticValue(context.path)}` : '',
+  ].filter(Boolean);
+  console.warn(
+    `[routeMap] Unknown componentCode, falling back to NotFound${details.length ? `: ${details.join(', ')}` : ''}`,
+  );
+}
+
+/**
+ * 将后端 componentCode 映射为本地组件加载器
+ * - 未提供 componentCode 返回 null
+ * - 未知 componentCode 输出诊断日志并回退到 404 组件
+ * @param {string} componentCode
+ * @param {{menuCode?: string, routeName?: string, path?: string}} [context] 诊断上下文（来自后端节点）
+ * @returns {Function|null}
+ */
+export function mapComponent(componentCode, context = {}) {
   if (!componentCode) return null;
-  const loader = routeMap[componentCode];
-  return loader || NotFound;
+  if (isKnownComponentCode(componentCode)) return routeMap[componentCode];
+  warnUnknownComponentCode(componentCode, context);
+  return NotFound;
 }
 
 export default { routeMap, mapComponent };
