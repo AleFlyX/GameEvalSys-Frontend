@@ -28,6 +28,15 @@ export const userApi = {
   },
 
   /**
+   * 获取当前登录用户资料（含 role / roles / permissions）
+   * 对应后端 GET /auth/me -> AuthProfileVO
+   * @returns {Promise}
+   */
+  getMe: () => {
+    return service.get("/auth/me");
+  },
+
+  /**
    * 退出登录
    * @returns {Promise}
    */
@@ -230,6 +239,9 @@ export const userApi = {
   //   return service.get("/users/current");
   // },
 };
+
+// 兼容命名：getProfile 与 getMe 等价
+userApi.getProfile = userApi.getMe;
 
 // 导出默认值，支持两种导入方式：
 // 1. import { userApi } from '@/api/user.js'

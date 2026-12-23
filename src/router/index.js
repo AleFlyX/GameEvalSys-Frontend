@@ -4,11 +4,10 @@ import { pub } from "@/router/modules/publicRoutes";
 import { useMessage } from "@/composables/useMessage";
 import { bootstrapRoutesFromStorage, fetchAndInjectBackendRoutes } from "@/router/permission";
 import { routesReady, setDynamicRoutesReady } from "@/domain/dynamicRoutes/dynamicRouteState";
-import {
-  canAccessRouteByPermissions,
-  canAccessRouteByRoles,
-} from "@/domain/auth/permission";
+import { resolveAuthAccess } from "@/domain/auth/routeAccess";
+import { readToken } from "@/domain/auth/session";
 import { useUserStore } from "@/stores/modules/userStore";
+import { setRouter } from "@/utils/request";
 
 // 易于测试与维护：将动态路由注入、权限检查、标题设置等逻辑拆成小函数
 const message = useMessage();
@@ -19,13 +18,16 @@ const router = createRouter({
   routes,
 });
 
+// 将 router 实例交给 request.js，401 刷新失败提示后通过 router.push("/login") 跳转
+setRouter(router);
+
 /**
  * 初始化动态路由：根据运行时配置决定先使用后端路由还是直接从本地持久化路由恢复
  * VITE_USE_LOCAL_ROUTE === 'false' 时优先尝试从后端拉取动态路由，失败回退到本地存储
  */
 export function initDynamicRoutesAtStartup() {
   // If there's a token, prefer fetching backend dynamic routes so protected pages match correctly
-  const token = localStorage.getItem("accessToken") || localStorage.getItem("token") || "";
+  const token = readToken();
   if (token) {
     return fetchAndInjectBackendRoutes(router).then((injected) => {
       if (!injected) {
@@ -88,40 +90,6 @@ function isNotFoundMatch(to) {
   return to.matched.some((record) => record?.name === "notFound");
 }
 
-function hasRouteAccess(to, userStore) {
-  if (!to?.meta?.requireAuth) {
-    return { allow: true };
-  }
-
-  if (!userStore.isLogin) {
-    return {
-      allow: false,
-      redirect: `/login?redirect=${to.fullPath}`,
-      message: "请先登录",
-    };
-  }
-
-  const roleAccess = canAccessRouteByRoles(to.meta.roles, userStore.userInfo?.role);
-  if (!roleAccess) {
-    return {
-      allow: false,
-      redirect: "/403",
-      message: "无权访问该页面",
-    };
-  }
-
-  const permissionAccess = canAccessRouteByPermissions(to.meta.permissionCodes, userStore.permissions);
-  if (!permissionAccess) {
-    return {
-      allow: false,
-      redirect: "/403",
-      message: "无权访问该页面",
-    };
-  }
-
-  return { allow: true };
-}
-
 /**
  * 确认动态路由已注入且当前导航落在 404 上时，先注入后重入以触发正确匹配
  * @param {*} router
@@ -135,7 +103,7 @@ async function ensureDynamicRoutesInjectedIfNeeded(router, userStore, to) {
 
   // 在页面刷新后，pinia/vuex 等前端状态可能被重置，但 token 仍可能存在于 localStorage
   // 因此以 token 为准决定是否需要尝试注入动态路由，而不是仅依赖 userStore.isLogin
-  const token = localStorage.getItem("accessToken") || localStorage.getItem("token") || "";
+  const token = readToken();
   if (!token) return false;
 
   try {
@@ -162,12 +130,11 @@ router.beforeEach(async (to, from, next) => {
     return next({ path: target, query: to.query, hash: to.hash, replace: true });
   }
 
-  // 处理认证与权限
-  if (userStore.isLogin && to.path === "/login") {
-    return next("/home");
-  }
-
-  const authResult = hasRouteAccess(to, userStore);
+  // 处理认证与权限：
+  // - /login 已登录跳转仅依赖 token/isLogin，不依赖 profile 水合
+  // - 受保护路由先等待 ensureProfile() 完成权限水合，loading 等待、failed 拒绝
+  // - 公共路由不触发 profile 水合
+  const authResult = await resolveAuthAccess(to, userStore);
   if (authResult.allow) {
     return next();
   }
