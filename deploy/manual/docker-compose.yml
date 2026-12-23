@@ -1,4 +1,21 @@
 services:
+  gameevaluate-upload-bff:
+    build:
+      context: ../../upload-bff
+      dockerfile: Dockerfile
+    image: gameevaluate-upload-bff:latest
+    container_name: gameevaluate-upload-bff
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "3001:3001"
+    volumes:
+      - gameevaluate-upload-data:/app/uploads
+      - gameevaluate-upload-temp:/app/temp
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   gameevaluate-frontend:
     build:
       context: ../..
@@ -10,5 +27,11 @@ services:
       - .env
     ports:
       - "8999:80"
+    depends_on:
+      - gameevaluate-upload-bff
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+volumes:
+  gameevaluate-upload-data:
+  gameevaluate-upload-temp:

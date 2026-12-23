@@ -10,6 +10,14 @@
     </div>
     <!-- 显示当前位置 -->
     <div class="position-info">当前位置：{{ offsetX }}px</div>
+    <el-dialog v-model="showDialog" title="提示">
+      <p>您已成功拖拽方块！</p>
+      <template #footer>
+        <button @click="showDialog = false">确定</button>
+      </template>
+      <button @click="showDialog = false">确定</button>
+    </el-dialog>
+    <button @click="showDialog = true">showdlg</button>
   </div>
 </template>
 
@@ -19,7 +27,7 @@ import { ref, onUnmounted } from 'vue'
 defineOptions({
   name: 'SlideBlock'
 })
-
+const showDialog = ref(false)
 const trackRef = ref(null)
 const offsetX = ref(0)          // 当前水平偏移量
 const isDragging = ref(false)

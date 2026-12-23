@@ -87,6 +87,10 @@ export default defineConfig(({ command, mode }) => {
       port: 5173, // 前端服务端口
       open: true, // 启动项目自动打开浏览器
       proxy: {
+        "/api/upload": {
+          target: "http://localhost:3001",
+          changeOrigin: true,
+        },
         // 匹配所有以/api/v1开头的请求，转发到后端
         "/api/v1": {
           target: "http://localhost:8080", // 后端开发地址

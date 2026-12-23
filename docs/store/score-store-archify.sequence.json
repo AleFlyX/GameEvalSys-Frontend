@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "scoreStore 评分标准缓存请求时序",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [980, 820],
+    "animation": "none",
+    "views": [
+      {"id":"cache-path","label":"缓存路径","focus":["page","store","memory","storage"],"note":"先看用户缓存如何被恢复和读取。"},
+      {"id":"api-path","label":"API 请求","focus":["store","request","api"],"note":"查看缓存未命中后的请求与 Promise 去重。"},
+      {"id":"write-path","label":"写回路径","focus":["api","store","memory","storage"],"note":"查看成功响应如何写回两级缓存。"}
+    ]
+  },
+  "participants": [
+    {"id":"page","type":"frontend","label":"业务页面","sublabel":"调用 store"},
+    {"id":"store","type":"frontend","label":"scoreStore","sublabel":"Pinia setup store"},
+    {"id":"memory","type":"database","label":"Map 缓存","sublabel":"L1 memory"},
+    {"id":"request","type":"frontend","label":"Request Map","sublabel":"in-flight Promise"},
+    {"id":"api","type":"backend","label":"ScoringApi","sublabel":"HTTP wrapper"},
+    {"id":"storage","type":"database","label":"localStorage","sublabel":"L2 per-user"}
+  ],
+  "segments": [
+    {"from": 150, "to": 350, "label": "初始化与缓存检查"},
+    {"from": 370, "to": 570, "label": "未命中与请求"},
+    {"from": 590, "to": 770, "label": "成功写回"}
+  ],
+  "messages": [
+    {"id":"call-store","from":"page","to":"store","y":180,"label":"fetchScoreStandard(stdId)","variant":"emphasis","note":"证据：src/stores/modules/scoreStore.js:208-212"},
+    {"id":"hydrate","from":"store","to":"storage","y":225,"label":"ensureHydrated：恢复用户命名空间","variant":"default","note":"证据：src/stores/modules/scoreStore.js:118-138"},
+    {"id":"load-memory","from":"storage","to":"memory","y":270,"label":"加载有效 entries","variant":"return","note":"证据：src/stores/modules/scoreStore.js:134-137"},
+    {"id":"read-cache","from":"store","to":"memory","y":320,"label":"读取未过期缓存","variant":"default","note":"证据：src/stores/modules/scoreStore.js:214-218"},
+    {"id":"cache-result","from":"memory","to":"store","y":360,"label":"命中则直接返回","variant":"return","note":"证据：src/stores/modules/scoreStore.js:215-217"},
+    {"id":"pending-check","from":"store","to":"request","y":415,"label":"检查进行中请求","variant":"default","note":"证据：src/stores/modules/scoreStore.js:220-222"},
+    {"id":"api-call","from":"store","to":"api","y":465,"label":"GET /scoring-standards/:id","variant":"emphasis","note":"证据：src/stores/modules/scoreStore.js:224；src/api/scoring.js:11-13"},
+    {"id":"api-response","from":"api","to":"store","y":520,"label":"返回 code + data","variant":"return","note":"证据：src/stores/modules/scoreStore.js:225-228"},
+    {"id":"write-memory","from":"store","to":"memory","y":600,"label":"保存 data + TTL","variant":"emphasis","note":"证据：src/stores/modules/scoreStore.js:146-158"},
+    {"id":"write-storage","from":"memory","to":"storage","y":650,"label":"同步 localStorage","variant":"dashed","note":"证据：src/stores/modules/scoreStore.js:159-160"},
+    {"id":"return-data","from":"store","to":"page","y":720,"label":"返回评分标准详情","variant":"return","note":"证据：src/stores/modules/scoreStore.js:230-231"},
+    {"id":"clear-pending","from":"store","to":"request","y":735,"label":"finally 删除请求标记","variant":"dashed","note":"证据：src/stores/modules/scoreStore.js:233-235"}
+  ],
+  "activations": [
+    {"participant":"page","from":175,"to":730,"type":"frontend"},
+    {"participant":"store","from":180,"to":730,"type":"frontend"},
+    {"participant":"memory","from":265,"to":370,"type":"database"},
+    {"participant":"request","from":410,"to":742,"type":"frontend"},
+    {"participant":"api","from":460,"to":530,"type":"backend"},
+    {"participant":"storage","from":220,"to":675,"type":"database"}
+  ],
+  "cards": [
+    {"dot":"emerald","title":"核心判断","items":["先读缓存，命中时不调用 API","同一标准的并发请求共享 Promise","用户 ID 参与 localStorage key"]},
+    {"dot":"amber","title":"TTL 规则","items":["评分标准默认 60 分钟","评分记录默认 5 分钟","过期数据读取时惰性清理"]},
+    {"dot":"rose","title":"边界提醒","items":["评分记录在当前 store 中没有 fetch API","guest 命名空间可能被多个未登录访客共享","forceRefresh 不会取消进行中的请求"]}
+  ]
+}

@@ -183,6 +183,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 ## 开发约定
 
+- 主架构规范见 `docs/basic/frontend-architecture-standard.md`
 - API 调用统一放在 `src/api`，页面中不直接写裸 Axios
 - 角色权限通过路由 `meta.roles` 控制，统一由全局前置守卫拦截
 - 业务公共组件优先沉淀到 `src/components/business`
@@ -200,6 +201,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 ## 相关文档
 
+- `docs/basic/frontend-architecture-standard.md`
 - `docs/basic/课题项目打分系统 - 前端项目说明.md`
 - `docs/basic/api-call.md`
 - `docs/dev/README.md`
