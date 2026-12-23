@@ -4,7 +4,7 @@
 > 本文描述当前 `main` 分支的真实实现，所有路径、函数与变量名均可在仓库中检索到；当代码与文档冲突时，以代码与 `package.json` 实际脚本为准，并回写本文。
 > 相关文档：[README.md](README.md)、[AGENTS.md](AGENTS.md)、[docs/operations/release-rollback.md](docs/operations/release-rollback.md)、[docs/basic/frontend-architecture-standard.md](docs/basic/frontend-architecture-standard.md)、[deploy/README.md](deploy/README.md)。
 >
-> 文档基线（2026-12-23）：已按 F01–F05 与 Wave 3（G05 缓存口径、G06-F 请求 ID 与诊断、G07 Page Agent 隔离）的实现校准并复测：`lint:check`、`test:gate`（24 files / 439 tests）、`build` 均通过。若后续代码变化，以实际代码为准并回写本文。发布/回滚相关章节（第 8–9 节与 `docs/operations/release-rollback.md`）见对应手册。
+> 文档基线（2026-12-23；2026-12-24 评审修复后复测）：已按 F01–F05 与 Wave 3（G05 缓存口径、G06-F 请求 ID 与诊断、G07 Page Agent 隔离）及评审修复（刷新失败晚到、页面直写缓存隔离、Page Agent 生命周期）的实现校准并复测：`lint:check`、`test:gate`（25 files / 461 tests）、`build` 均通过。若后续代码变化，以实际代码为准并回写本文。发布/回滚相关章节（第 8–9 节与 `docs/operations/release-rollback.md`）见对应手册。
 
 ## 1. 系统定位与技术栈
 
@@ -455,7 +455,7 @@ Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启
 ## 10. 测试与质量门禁
 
 - Vitest 配置（`vitest.config.js`）：`environment: "node"`、`globals: true`、`setupFiles: ["src/test/setup.js"]`，包含 `src/**/__tests__/*.{js,ts}`、`src/**/*.{spec,test}.{js,ts}`、`src/**/__tests__/**/*.{js,ts}`；别名 `@` → `src`；不加载 Vite 插件。
-- 现有测试：`src/domain/__tests__/`（`authPermission.test.js`、`dynamicRouteConverter.test.js`、`dynamicRouteConverter.fallback.test.js`、`menuDomain.test.js`）、`auth/`（`session.test.js`、`routeAccess.test.js`、`requestRefresh.test.js`、`userStoreProfile.test.js`）、`routes/`（`dynamicRouteLifecycle.test.js`、`dynamicRouteRouter.integration.test.js`、`menuCache.test.js`、`routeMapDiagnostics.test.js`）、`cache/`（`userCacheIsolation.test.js`，G05）、`pageAgent/`（`pageAgentIsolation.test.js`、`pageAgentRoutes.test.js`，G07）、`observability/`（`requestId.test.js`，G06-F）、`whitebox/`（权限、路由转换、菜单 normalizer/tree/view/sql）、`integration/`（`dynamicRouteIntegration.integration.test.js`、`menuModule.integration.test.js`）。BFF 测试位于 `upload-bff/test/`（Node `node --test`）。2026-12-23 集成 F03–F05 后实测 20 个测试文件 / 397 个用例；Wave 3 后实测：24 个测试文件、439 个用例全部通过（新增 42 个：缓存 16、Page Agent 12、请求 ID 14）。
+- 现有测试：`src/domain/__tests__/`（`authPermission.test.js`、`dynamicRouteConverter.test.js`、`dynamicRouteConverter.fallback.test.js`、`menuDomain.test.js`）、`auth/`（`session.test.js`、`routeAccess.test.js`、`requestRefresh.test.js`、`userStoreProfile.test.js`）、`routes/`（`dynamicRouteLifecycle.test.js`、`dynamicRouteRouter.integration.test.js`、`menuCache.test.js`、`routeMapDiagnostics.test.js`）、`cache/`（`userCacheIsolation.test.js`，G05）、`pageAgent/`（`pageAgentIsolation.test.js`、`pageAgentRoutes.test.js`，G07）、`observability/`（`requestId.test.js`，G06-F）、`whitebox/`（权限、路由转换、菜单 normalizer/tree/view/sql）、`integration/`（`dynamicRouteIntegration.integration.test.js`、`menuModule.integration.test.js`）。BFF 测试位于 `upload-bff/test/`（Node `node --test`）。2026-12-23 集成 F03–F05 后实测 20 个测试文件 / 397 个用例；Wave 3 后实测：24 个测试文件、439 个用例全部通过（新增 42 个：缓存 16、Page Agent 12、请求 ID 14）；2026-12-24 评审修复后实测：25 个测试文件、461 个用例全部通过（新增 22 个：刷新失败晚到回归 5、页面直写缓存隔离 9、Page Agent 生命周期 8）。
 - 脚本（以当前 `package.json` 为准）：
   - `npm run lint:check`：ESLint 检查（无自动修复）；`npm run lint`：带 `--fix`。
   - `npm run test:unit` / `npm run test:gate`：`vitest run`（非交互）；`--if-present` 已移除，缺测试/失败会以非零退出。

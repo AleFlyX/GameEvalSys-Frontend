@@ -27,7 +27,7 @@
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run test:gate` | 通过：F01/F02 阶段 12 个测试文件、194 个用例；F03–F05 合入后 2026-12-23 复测 20 个测试文件、397 个用例；Wave 3（G05/G06-F/G07）合入后 **24 个测试文件 / 439 个用例**（新增 42；Node 24.24.0/npm 11.21.3 与 Node 26.13.1/npm 12.2.3 均通过，见 `ci-baseline.md`） |
+| `npm run test:gate` | 通过：F01/F02 阶段 12 个测试文件、194 个用例；F03–F05 合入后 2026-12-23 复测 20 个测试文件、397 个用例；Wave 3（G05/G06-F/G07）合入后 24 个测试文件 / 439 个用例；2026-12-24 评审修复后 **25 个测试文件 / 461 个用例**（新增 22：刷新失败晚到回归 5、页面直写缓存隔离 9、Page Agent 生命周期 8；Node 24.24.0/npm 11.21.3 与 Node 26.13.1/npm 12.2.3 均通过，见 `ci-baseline.md`） |
 | `npm run lint:check` | 通过（无输出错误） |
 | `npm run build` | 通过（产物 `deploy/dist`；F01/F02 阶段约 22.7s，F03–F05 合入后复测约 23.6s） |
 | `npm run ci:write-build-meta` + `npm run ci:verify-build-meta` | 通过（commit `9d352c8...`，`runId=local`；本地写入的 `build-meta.json` 已移出 `deploy/dist` 以保持与 artifact 一致） |
@@ -35,7 +35,7 @@
 
 > F03–F05（会话/权限水合、动态路由生命周期与菜单缓存）合入后复测：`lint:check` 退出码 0、`test:gate` 20 files / 397 tests、`build` 成功（23.6s）。发布/回滚机制与构建产物格式未因其改变，但发布前仍需按 `docs/operations/release-rollback.md` 执行完整门禁与验证。
 >
-> Wave 3（G05 缓存口径、G06-F 请求 ID、G07 Page Agent 隔离）合入后复测：`test:gate` 24 files / 439 tests、`lint:check` 0、`build` 成功（约 24s）；默认构建下 `vendor-page-agent` 为空 chunk（0 kB），Page Agent 默认关闭。发布/回滚机制与构建产物格式未变；详见 `docs/dev/app-cache.md`、`docs/dev/request-id.md`、`docs/dev/page-agent.md`。
+> Wave 3（G05 缓存口径、G06-F 请求 ID、G07 Page Agent 隔离）合入后复测：24 files / 439 tests；2026-12-24 评审修复（F03 刷新失败晚到、F06 页面直写缓存隔离、F08 Page Agent 生命周期）后复测：`test:gate` 25 files / 461 tests、`lint:check` 0、`build` 成功（约 25s）；默认构建下 `vendor-page-agent` 为空 chunk（0 kB），Page Agent 默认关闭。发布/回滚机制与构建产物格式未变；详见 `docs/dev/app-cache.md`、`docs/dev/request-id.md`、`docs/dev/page-agent.md`。
 
 演练要点（详见 `docs/operations/release-rollback.md` 第 6 节；演练基于 F01/F02 的 `9d352c8`，未包含 F03–F05 的会话/路由代码变更，部署与回滚机制不受影响）：
 
