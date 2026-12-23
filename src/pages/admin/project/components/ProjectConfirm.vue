@@ -20,6 +20,7 @@ import { ref, computed } from 'vue'
 import BaseConfirmModal from '@/components/common/modal/BaseConfirmModal.vue';
 import { projectApi } from '@/api/project';
 import { useMessage } from '@/composables/useMessage';
+import { useProjectStore } from '@/stores/modules/projectStore';
 defineOptions({
   inheritAttrs: false
 })
@@ -36,6 +37,7 @@ const emits = defineEmits([
 ])
 
 const message = useMessage();
+const projectStore = useProjectStore();
 
 const modalType = computed(() => props.data.isEnabled ? 'primary-btn' : 'danger-btn')
 
@@ -44,6 +46,8 @@ const handleConfirm = async () => {
   disableBtn.value = true;
   try {
     const response = await projectApi.editProject(props.data.id, { isEnabled: props.data.isEnabled })
+    // 项目启停状态已变更：失效项目详情缓存，避免评分/列表读到旧状态
+    projectStore.clearProjectCache(props.data.id)
     message.success(`${response.message}`)
     emits('refresh', true)
   }

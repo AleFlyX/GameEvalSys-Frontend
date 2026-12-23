@@ -70,6 +70,7 @@ import SubmissionConfigForm from './components/SubmissionConfigForm.vue';
 import GradingStandardManager from './components/GradingStandardManager.vue';
 
 import { projectApi } from '@/api/project';
+import { useProjectStore } from '@/stores/modules/projectStore';
 import { buildSubmissionConfigPayload, normalizeProjectSubmissionConfig } from '@/utils/submission';
 
 import { showMsgBox } from '@/utils/ConfirmBox';
@@ -81,7 +82,7 @@ defineOptions({
 const message = useMessage();
 const router = useRouter();
 const route = useRoute();
-// const projectStore = useProjectStore();
+const projectStore = useProjectStore();
 
 const projectName = ref('');
 const activeTab = ref('basic'); // 默认激活第一个tab
@@ -300,6 +301,8 @@ const handleSave = async () => {
 
   try {
     await saveFormRequest(projectApi.editProject, formData.id, formValidatedData);
+    // 项目详情已修改：失效缓存，避免返回评分页/统计页读到旧项目信息
+    projectStore.clearProjectCache(formData.id);
     message.success('项目已成功更新');
     router.back();
   } catch (err) {

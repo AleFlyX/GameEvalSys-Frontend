@@ -1,10 +1,21 @@
 import { defineStore } from "pinia";
+import { onScopeDispose } from "vue";
 import { ScoringApi } from "@/api/scoring";
+import {
+  assertSameCacheIdentity,
+  clearUserCacheStorage,
+  getCacheStorageKey,
+  getSessionCacheResetMode,
+  readCacheEntriesFromStorage,
+  resolveCacheIdentity,
+  subscribeCacheSession,
+  writeCacheEntriesToStorage,
+} from "@/domain/cache/userCacheScope";
 
 const DEFAULT_SCORE_STANDARD_CACHE_TTL = 60 * 60 * 1000; // 60 minutes
 const DEFAULT_RECORD_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 // localStorage key: app + version + user + cache-type
-const SCORE_CACHE_STORAGE_PREFIX = "game-evaluate:score-cache:v1";
+const SCORE_CACHE_STORAGE_PREFIX = "game-evaluate:score-cache:v1:";
 const SCORE_STD_STORAGE_SUFFIX = "score-standards";
 const SCORE_RECORD_STORAGE_SUFFIX = "scoring-records";
 
@@ -13,7 +24,8 @@ export const useScoreStore = defineStore("scoreStore", () => {
   const scoreStdsCache = new Map();
   const scoreStdRequestMap = new Map();
   const scoringRecordsCache = new Map();
-  // Current user's storage keys (L2 namespace)
+  // 当前内存缓存所属身份（含 session epoch）与 L2 存储 key
+  let currentIdentity = null;
   let currentScoreStdStorageKey = "";
   let currentScoreRecordStorageKey = "";
 
@@ -36,105 +48,89 @@ export const useScoreStore = defineStore("scoreStore", () => {
       : defaultTtlMs;
   };
 
-  const canUseStorage = () =>
-    typeof window !== "undefined" && typeof window.localStorage !== "undefined";
-
-  const getCurrentUserId = () => {
-    if (!canUseStorage()) return "guest";
-    try {
-      const userInfoText = window.localStorage.getItem("userInfo");
-      const userInfo = userInfoText ? JSON.parse(userInfoText) : null;
-      const userId = normalizeId(userInfo?.id);
-      return userId ? String(userId) : "guest";
-    } catch {
-      return "guest";
-    }
-  };
-
-  const buildStorageKey = (suffix) =>
-    `${SCORE_CACHE_STORAGE_PREFIX}:${getCurrentUserId()}:${suffix}`;
-
   const isCacheEntryValid = (cacheEntry) =>
     !!cacheEntry && Number(cacheEntry.expiredAt) > Date.now();
 
-  const pruneExpiredEntries = (cacheMap) => {
-    for (const [cacheKey, cacheEntry] of cacheMap.entries()) {
-      if (!isCacheEntryValid(cacheEntry)) {
-        cacheMap.delete(cacheKey);
-      }
-    }
-  };
+  const getScoreStdStorageKey = (identity) =>
+    getCacheStorageKey(identity, SCORE_CACHE_STORAGE_PREFIX, SCORE_STD_STORAGE_SUFFIX);
 
-  const readCacheMapFromStorage = (storageKey, targetMap) => {
-    if (!canUseStorage()) return;
-    const rawText = window.localStorage.getItem(storageKey);
-    if (!rawText) return;
+  const getScoreRecordStorageKey = (identity) =>
+    getCacheStorageKey(identity, SCORE_CACHE_STORAGE_PREFIX, SCORE_RECORD_STORAGE_SUFFIX);
 
-    try {
-      const parsed = JSON.parse(rawText);
-      if (!Array.isArray(parsed)) {
-        window.localStorage.removeItem(storageKey);
-        return;
-      }
-      parsed.forEach((item) => {
-        if (!Array.isArray(item) || item.length !== 2) return;
-        const [cacheKey, cacheEntry] = item;
-        // Load only valid entries; expired data is dropped immediately
-        if (isCacheEntryValid(cacheEntry)) {
-          targetMap.set(cacheKey, cacheEntry);
-        }
-      });
-    } catch {
-      window.localStorage.removeItem(storageKey);
-    }
-  };
-
-  const writeCacheMapToStorage = (storageKey, cacheMap) => {
-    if (!canUseStorage()) return;
-    pruneExpiredEntries(cacheMap);
-
-    if (cacheMap.size === 0) {
-      window.localStorage.removeItem(storageKey);
-      return;
-    }
-
-    try {
-      // Persist Map as JSON array entries
-      window.localStorage.setItem(
-        storageKey,
-        JSON.stringify(Array.from(cacheMap.entries()))
-      );
-    } catch (error) {
-      console.warn("write score cache to localStorage failed:", error);
-    }
-  };
-
-  const syncPersistedCaches = () => {
-    if (!canUseStorage()) return;
-    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache);
-    writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
-  };
-
-  const ensureHydrated = () => {
-    const nextScoreStdStorageKey = buildStorageKey(SCORE_STD_STORAGE_SUFFIX);
-    const nextScoreRecordStorageKey = buildStorageKey(SCORE_RECORD_STORAGE_SUFFIX);
-
-    if (
-      nextScoreStdStorageKey === currentScoreStdStorageKey &&
-      nextScoreRecordStorageKey === currentScoreRecordStorageKey
-    ) {
-      return;
-    }
-
-    // User changed (or first init): switch namespace and reload L2 -> L1
+  const clearMemoryCaches = () => {
     scoreStdsCache.clear();
     scoringRecordsCache.clear();
     scoreStdRequestMap.clear();
+  };
 
-    currentScoreStdStorageKey = nextScoreStdStorageKey;
-    currentScoreRecordStorageKey = nextScoreRecordStorageKey;
-    readCacheMapFromStorage(currentScoreStdStorageKey, scoreStdsCache);
-    readCacheMapFromStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+  /**
+   * 切换内存缓存到指定身份并（按需）从 L2 重新加载
+   * - clearStorage: 先清理全部已登记的用户缓存持久化 key（登出/登录/切换账号）
+   * - readStorage: 从当前身份的 L2 加载未过期条目
+   */
+  const applyIdentity = (nextIdentity, options = {}) => {
+    const { clearStorage = false, readStorage = true } = options;
+    if (clearStorage) {
+      clearUserCacheStorage();
+    }
+    clearMemoryCaches();
+    currentIdentity = nextIdentity;
+    currentScoreStdStorageKey = getScoreStdStorageKey(nextIdentity);
+    currentScoreRecordStorageKey = getScoreRecordStorageKey(nextIdentity);
+    if (readStorage) {
+      readCacheEntriesFromStorage(currentScoreStdStorageKey, scoreStdsCache, isCacheEntryValid);
+      readCacheEntriesFromStorage(
+        currentScoreRecordStorageKey,
+        scoringRecordsCache,
+        isCacheEntryValid,
+      );
+    }
+  };
+
+  const ensureHydrated = () => {
+    const nextIdentity = resolveCacheIdentity();
+    if (currentIdentity && currentIdentity.key === nextIdentity.key && currentIdentity.epoch === nextIdentity.epoch) {
+      return;
+    }
+    // 用户/会话变化：切换命名空间并从 L2 重新加载（不在此处清空旧用户持久化，由会话事件负责）
+    applyIdentity(nextIdentity);
+  };
+
+  const writeCacheMapToStorage = (storageKey, cacheMap, label) => {
+    writeCacheEntriesToStorage(storageKey, cacheMap, isCacheEntryValid, label);
+  };
+
+  const syncPersistedCaches = () => {
+    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache, "score standards cache");
+    writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache, "scoring records cache");
+  };
+
+  /**
+   * 响应会话变化（登出/登录/切换/多标签外部退出/资料水合）
+   * - clear：清空内存与全部用户缓存持久化（登出/会话清理/外部退出）
+   * - login：清空旧用户与 guest 持久化，切换到新会话身份
+   * - external：跨标签 token 变化；命名空间变化时清空持久化，否则仅重置内存并重载当前用户 L2
+   * - profile：userInfo.id 水合；仅当身份变化时切换内存命名空间
+   */
+  const handleSessionEvent = (event) => {
+    const mode = getSessionCacheResetMode(event);
+    if (!mode) return;
+
+    const nextIdentity = resolveCacheIdentity();
+    if (mode === "clear" || mode === "login") {
+      applyIdentity(nextIdentity, { clearStorage: true });
+      return;
+    }
+
+    const identityChanged =
+      !currentIdentity ||
+      currentIdentity.key !== nextIdentity.key ||
+      currentIdentity.epoch !== nextIdentity.epoch;
+    if (!identityChanged) return;
+
+    const namespaceChanged =
+      !currentIdentity || currentIdentity.namespace !== nextIdentity.namespace;
+    applyIdentity(nextIdentity, { clearStorage: mode === "external" && namespaceChanged });
   };
 
   /**
@@ -156,8 +152,8 @@ export const useScoreStore = defineStore("scoreStore", () => {
       fetchedAt,
       expiredAt: fetchedAt + effectiveTtlMs,
     });
-    // Sync to L2 persistence
-    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache);
+    // Sync to L2 persistence（pending-user 仅内存）
+    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache, "score standards cache");
     return standardDetail;
   }
 
@@ -178,7 +174,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
     if (!allowExpired && cacheEntry.expiredAt <= Date.now()) {
       // Lazy cleanup on read
       scoreStdsCache.delete(normalizedStdId);
-      writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache);
+      writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache, "score standards cache");
       return null;
     }
     return cacheEntry.data;
@@ -194,7 +190,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
     if (stdId === undefined || stdId === null) {
       scoreStdsCache.clear();
       scoreStdRequestMap.clear();
-      writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache);
+      writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache, "score standards cache");
       return;
     }
 
@@ -202,7 +198,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
     if (!normalizedStdId) return;
     scoreStdsCache.delete(normalizedStdId);
     scoreStdRequestMap.delete(normalizedStdId);
-    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache);
+    writeCacheMapToStorage(currentScoreStdStorageKey, scoreStdsCache, "score standards cache");
   }
 
   async function fetchScoreStandard(stdId, options = {}) {
@@ -221,8 +217,11 @@ export const useScoreStore = defineStore("scoreStore", () => {
     // De-duplicate concurrent same-key requests
     if (pendingRequest) return pendingRequest;
 
+    // 捕获发起请求时的缓存身份（含 session epoch）；响应晚到时若身份已变则丢弃，禁止回写
+    const requestIdentity = resolveCacheIdentity();
     const requestTask = ScoringApi.getScoringStandardsDetails(normalizedStdId)
       .then((response) => {
+        assertSameCacheIdentity(requestIdentity, "会话已变更，忽略过期的打分标准响应");
         if (response?.code !== 200 || !response?.data) {
           throw new Error(response?.message || "获取打分标准详情失败");
         }
@@ -230,8 +229,16 @@ export const useScoreStore = defineStore("scoreStore", () => {
         setScoreStdCache(normalizedStdId, response.data, ttlMs);
         return response.data;
       })
+      .catch((error) => {
+        // 旧代际失败同样丢弃；其余失败原样抛出，不写入任何缓存
+        assertSameCacheIdentity(requestIdentity, "会话已变更，忽略过期的打分标准响应");
+        throw error;
+      })
       .finally(() => {
-        scoreStdRequestMap.delete(normalizedStdId);
+        // 仅清理本次请求自己的去重条目，避免误删切换会话后新发起的请求
+        if (scoreStdRequestMap.get(normalizedStdId) === requestTask) {
+          scoreStdRequestMap.delete(normalizedStdId);
+        }
       });
 
     scoreStdRequestMap.set(normalizedStdId, requestTask);
@@ -256,8 +263,12 @@ export const useScoreStore = defineStore("scoreStore", () => {
       fetchedAt,
       expiredAt: fetchedAt + effectiveTtlMs,
     });
-    // Sync to L2 persistence
-    writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+    // Sync to L2 persistence（pending-user 仅内存）
+    writeCacheMapToStorage(
+      currentScoreRecordStorageKey,
+      scoringRecordsCache,
+      "scoring records cache",
+    );
     return records;
   }
 
@@ -272,7 +283,11 @@ export const useScoreStore = defineStore("scoreStore", () => {
     if (!allowExpired && cacheEntry.expiredAt <= Date.now()) {
       // Lazy cleanup on read
       scoringRecordsCache.delete(recordKey);
-      writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+      writeCacheMapToStorage(
+        currentScoreRecordStorageKey,
+        scoringRecordsCache,
+        "scoring records cache",
+      );
       return null;
     }
     return cacheEntry.data;
@@ -282,7 +297,11 @@ export const useScoreStore = defineStore("scoreStore", () => {
     ensureHydrated();
     if (projectId === undefined || projectId === null) {
       scoringRecordsCache.clear();
-      writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+      writeCacheMapToStorage(
+        currentScoreRecordStorageKey,
+        scoringRecordsCache,
+        "scoring records cache",
+      );
       return;
     }
 
@@ -297,14 +316,30 @@ export const useScoreStore = defineStore("scoreStore", () => {
           scoringRecordsCache.delete(key);
         }
       }
-      writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+      writeCacheMapToStorage(
+        currentScoreRecordStorageKey,
+        scoringRecordsCache,
+        "scoring records cache",
+      );
       return;
     }
 
     const recordKey = makeRecordKey(normalizedProjectId, groupId);
     if (!recordKey) return;
     scoringRecordsCache.delete(recordKey);
-    writeCacheMapToStorage(currentScoreRecordStorageKey, scoringRecordsCache);
+    writeCacheMapToStorage(
+      currentScoreRecordStorageKey,
+      scoringRecordsCache,
+      "scoring records cache",
+    );
+  }
+
+  // 订阅会话变化：登出/切换/多标签外部退出时重置缓存（避免依赖 userStore，避免循环导入）
+  const unsubscribeSession = subscribeCacheSession(handleSessionEvent);
+  if (typeof onScopeDispose === "function") {
+    onScopeDispose(() => {
+      unsubscribeSession();
+    });
   }
 
   // store 创建时就同步一次当前用户的持久化缓存

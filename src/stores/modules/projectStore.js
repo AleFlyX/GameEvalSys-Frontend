@@ -1,20 +1,29 @@
 import { defineStore } from "pinia";
+import { onScopeDispose } from "vue";
 import { projectApi } from "@/api/project";
-import { useUserStore } from "./userStore";
+import {
+  assertSameCacheIdentity,
+  clearUserCacheStorage,
+  getCacheStorageKey,
+  getSessionCacheResetMode,
+  readCacheEntriesFromStorage,
+  resolveCacheIdentity,
+  subscribeCacheSession,
+  writeCacheEntriesToStorage,
+} from "@/domain/cache/userCacheScope";
 
 const DEFAULT_PROJECT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 // localStorage key: app + version + user + cache-type
-const PROJECT_CACHE_STORAGE_PREFIX = "game-evaluate:project-cache:v1";
+const PROJECT_CACHE_STORAGE_PREFIX = "game-evaluate:project-cache:v1:";
 const PROJECT_CACHE_STORAGE_SUFFIX = "project-details";
-
-const userStore = useUserStore();
 
 export const useProjectStore = defineStore("projectStore", () => {
   // L1 cache: in-memory Map (fastest read path)
   const projectDataCache = new Map();
   // Request de-duplication: same projectId concurrent calls share one Promise
   const projectRequestMap = new Map();
-  // Current user's persistence key, resolved lazily
+  // 当前内存缓存所属身份（含 session epoch）与 L2 存储 key
+  let currentIdentity = null;
   let currentProjectStorageKey = "";
 
   const normalizeProjectId = (projectId) => {
@@ -22,90 +31,73 @@ export const useProjectStore = defineStore("projectStore", () => {
     return Number.isFinite(id) && id > 0 ? id : null;
   };
 
-  const canUseStorage = () =>
-    typeof window !== "undefined" && typeof window.localStorage !== "undefined";
-
-  const getCurrentUserId = () => {
-    if (!canUseStorage() || !userStore.isLogin) return "guest";
-    try {
-      // const userInfoText = window.localStorage.getItem("userInfo");
-      // const userInfo = userInfoText ? JSON.parse(userInfoText) : null;
-      // const userId = normalizeProjectId(userInfo?.id);
-      const userId = normalizeProjectId(userStore.userInfo?.id);
-      return userId ? String(userId) : "guest";
-    } catch {
-      return "guest";
-    }
+  const resolveTtlMs = (ttlMs, defaultTtlMs) => {
+    const normalizedTtl = Number(ttlMs);
+    return Number.isFinite(normalizedTtl) && normalizedTtl > 0
+      ? normalizedTtl
+      : defaultTtlMs;
   };
-
-  const buildStorageKey = () =>
-    `${PROJECT_CACHE_STORAGE_PREFIX}:${getCurrentUserId()}:${PROJECT_CACHE_STORAGE_SUFFIX}`;
 
   const isCacheEntryValid = (cacheEntry) =>
     !!cacheEntry && Number(cacheEntry.expiredAt) > Date.now();
 
-  const pruneExpiredEntries = () => {
-    for (const [cacheKey, cacheEntry] of projectDataCache.entries()) {
-      if (!isCacheEntryValid(cacheEntry)) {
-        projectDataCache.delete(cacheKey);
-      }
-    }
+  const getProjectStorageKey = (identity) =>
+    getCacheStorageKey(identity, PROJECT_CACHE_STORAGE_PREFIX, PROJECT_CACHE_STORAGE_SUFFIX);
+
+  const clearMemoryCache = () => {
+    projectDataCache.clear();
+    projectRequestMap.clear();
   };
 
-  const readCacheFromStorage = (storageKey) => {
-    if (!canUseStorage()) return;
-    const rawText = window.localStorage.getItem(storageKey);
-    if (!rawText) return;
-
-    try {
-      const parsed = JSON.parse(rawText);
-      if (!Array.isArray(parsed)) {
-        window.localStorage.removeItem(storageKey);
-        return;
-      }
-      parsed.forEach((item) => {
-        if (!Array.isArray(item) || item.length !== 2) return;
-        const [cacheKey, cacheEntry] = item;
-        // Load only non-expired entries into L1
-        if (isCacheEntryValid(cacheEntry)) {
-          projectDataCache.set(cacheKey, cacheEntry);
-        }
-      });
-    } catch {
-      window.localStorage.removeItem(storageKey);
+  const applyIdentity = (nextIdentity, options = {}) => {
+    const { clearStorage = false, readStorage = true } = options;
+    if (clearStorage) {
+      clearUserCacheStorage();
     }
-  };
-
-  const writeCacheToStorage = () => {
-    if (!canUseStorage()) return;
-    pruneExpiredEntries();
-
-    if (!currentProjectStorageKey) return;
-    if (projectDataCache.size === 0) {
-      window.localStorage.removeItem(currentProjectStorageKey);
-      return;
-    }
-
-    try {
-      // Map is serialized as array of [key, value] pairs
-      window.localStorage.setItem(
-        currentProjectStorageKey,
-        JSON.stringify(Array.from(projectDataCache.entries()))
-      );
-    } catch (error) {
-      console.warn("write project cache to localStorage failed:", error);
+    clearMemoryCache();
+    currentIdentity = nextIdentity;
+    currentProjectStorageKey = getProjectStorageKey(nextIdentity);
+    if (readStorage) {
+      readCacheEntriesFromStorage(currentProjectStorageKey, projectDataCache, isCacheEntryValid);
     }
   };
 
   const ensureHydrated = () => {
-    const nextStorageKey = buildStorageKey();
-    if (nextStorageKey === currentProjectStorageKey) return;
+    const nextIdentity = resolveCacheIdentity();
+    if (currentIdentity && currentIdentity.key === nextIdentity.key && currentIdentity.epoch === nextIdentity.epoch) {
+      return;
+    }
+    applyIdentity(nextIdentity);
+  };
 
-    // User changed (or first init): switch persistence namespace and reload
-    projectDataCache.clear();
-    projectRequestMap.clear();
-    currentProjectStorageKey = nextStorageKey;
-    readCacheFromStorage(currentProjectStorageKey);
+  const writeCacheToStorage = () => {
+    writeCacheEntriesToStorage(
+      currentProjectStorageKey,
+      projectDataCache,
+      isCacheEntryValid,
+      "project cache",
+    );
+  };
+
+  const handleSessionEvent = (event) => {
+    const mode = getSessionCacheResetMode(event);
+    if (!mode) return;
+
+    const nextIdentity = resolveCacheIdentity();
+    if (mode === "clear" || mode === "login") {
+      applyIdentity(nextIdentity, { clearStorage: true });
+      return;
+    }
+
+    const identityChanged =
+      !currentIdentity ||
+      currentIdentity.key !== nextIdentity.key ||
+      currentIdentity.epoch !== nextIdentity.epoch;
+    if (!identityChanged) return;
+
+    const namespaceChanged =
+      !currentIdentity || currentIdentity.namespace !== nextIdentity.namespace;
+    applyIdentity(nextIdentity, { clearStorage: mode === "external" && namespaceChanged });
   };
 
   function setProjectDetails(projectDetail, ttlMs = DEFAULT_PROJECT_CACHE_TTL) {
@@ -113,22 +105,28 @@ export const useProjectStore = defineStore("projectStore", () => {
     const projectId = normalizeProjectId(projectDetail?.id);
     if (!projectId) return null;
 
+    const effectiveTtlMs = resolveTtlMs(ttlMs, DEFAULT_PROJECT_CACHE_TTL);
     const fetchedAt = Date.now();
     projectDataCache.set(projectId, {
       data: projectDetail,
       fetchedAt,
-      expiredAt: fetchedAt + ttlMs,
+      expiredAt: fetchedAt + effectiveTtlMs,
     });
-    // Sync L1 -> L2
+    // Sync L1 -> L2（pending-user 仅内存）
     writeCacheToStorage();
     return projectDetail;
   }
 
-  function getProjectCacheEntry(projectId) {
+  function readProjectCacheEntry(projectId) {
     ensureHydrated();
     const normalizedId = normalizeProjectId(projectId);
     if (!normalizedId) return null;
-    const cacheEntry = projectDataCache.get(normalizedId) || null;
+    return projectDataCache.get(normalizedId) || null;
+  }
+
+  function getProjectCacheEntry(projectId) {
+    const normalizedId = normalizeProjectId(projectId);
+    const cacheEntry = readProjectCacheEntry(normalizedId);
     if (cacheEntry && cacheEntry.expiredAt <= Date.now()) {
       // Lazy cleanup: remove expired entry when read
       projectDataCache.delete(normalizedId);
@@ -145,10 +143,12 @@ export const useProjectStore = defineStore("projectStore", () => {
 
   function getProjectDetails(projectId, options = {}) {
     const { allowExpired = false } = options;
+    if (allowExpired) {
+      const cacheEntry = readProjectCacheEntry(projectId);
+      return cacheEntry ? cacheEntry.data : null;
+    }
     const cacheEntry = getProjectCacheEntry(projectId);
-    if (!cacheEntry) return null;
-    if (!allowExpired && cacheEntry.expiredAt <= Date.now()) return null;
-    return cacheEntry.data;
+    return cacheEntry ? cacheEntry.data : null;
   }
 
   function clearProjectCache(projectId) {
@@ -183,8 +183,11 @@ export const useProjectStore = defineStore("projectStore", () => {
     // Same key currently loading: reuse inflight Promise
     if (pendingRequest) return pendingRequest;
 
+    // 捕获发起请求时的缓存身份（含 session epoch）；响应晚到时若身份已变则丢弃，禁止回写
+    const requestIdentity = resolveCacheIdentity();
     const requestTask = projectApi.getProjectDetail(normalizedId)
       .then((response) => {
+        assertSameCacheIdentity(requestIdentity, "会话已变更，忽略过期的项目详情响应");
         if (response?.code !== 200 || !response?.data) {
           throw new Error(response?.message || "获取项目详情失败");
         }
@@ -192,12 +195,28 @@ export const useProjectStore = defineStore("projectStore", () => {
         setProjectDetails(response.data, ttlMs);
         return response.data;
       })
+      .catch((error) => {
+        // 旧代际失败同样丢弃；其余失败原样抛出，不写入任何缓存
+        assertSameCacheIdentity(requestIdentity, "会话已变更，忽略过期的项目详情响应");
+        throw error;
+      })
       .finally(() => {
-        projectRequestMap.delete(normalizedId);
+        // 仅清理本次请求自己的去重条目，避免误删切换会话后新发起的请求
+        if (projectRequestMap.get(normalizedId) === requestTask) {
+          projectRequestMap.delete(normalizedId);
+        }
       });
 
     projectRequestMap.set(normalizedId, requestTask);
     return requestTask;
+  }
+
+  // 订阅会话变化：登出/切换/多标签外部退出时重置缓存（不依赖 userStore，避免模块顶层创建 Store）
+  const unsubscribeSession = subscribeCacheSession(handleSessionEvent);
+  if (typeof onScopeDispose === "function") {
+    onScopeDispose(() => {
+      unsubscribeSession();
+    });
   }
 
   ensureHydrated();
