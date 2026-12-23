@@ -56,7 +56,7 @@
 - **重试可恢复**：失败请求的 `.finally` 只清理本次请求自己的去重条目，下一次调用会重新发起请求；成功后正常写缓存。
 - **强制刷新失败不覆盖旧值**：已有有效缓存时 `forceRefresh: true` 失败，保留原有有效缓存（不会写入坏数据）；过期缓存仍会在读取时被清理。
 - **并发去重**：同 key 并发 `fetch` 复用同一 Promise（`scoreStdRequestMap` / `projectRequestMap`）；`.finally` 仅在 map 中仍是本次任务时才删除，避免会话切换后误删新请求。
-- **旧代际响应丢弃**：请求发起时捕获 `requestIdentity`（含 epoch/namespace）；响应或失败返回时用 `assertSameCacheIdentity` 校验，若会话已变更则抛出 `SESSION_SUPERSEDED`（`isSessionSupersededError` 可识别），不写缓存、不向新用户返回旧数据。
+- **旧代际响应丢弃**：请求发起时捕获 `requestIdentity`（含 epoch/namespace）；响应或失败返回时用 `assertSameCacheIdentity` 校验，若会话已变更则抛出 `SESSION_SUPERSEDED`（`isSessionSupersededError` 可识别），不写缓存、不向新用户返回旧数据。store fetch 与页面直连 API 写缓存的路径（`useGroupScoringRecords` 的列表预热/查看详情、`useScoringList` 的列表预热）均遵循该口径；页面路径捕获身份后，响应返回时先校验再更新页面状态与缓存，旧代际响应静默丢弃不提示错误。
 - **缓存不是安全边界**：即便缓存中残留旧项目/旧评分，后端仍按当前用户做归属与权限校验；前端不会用缓存绕过接口授权。
 
 ## 6. 主动失效触发点
@@ -81,4 +81,5 @@
 ## 8. 测试
 
 - `src/domain/__tests__/cache/userCacheIsolation.test.js`：身份解析、A→B 切换、登出/`clearUserStore` 清空、多标签外部退出/切换、旧代际响应丢弃、TTL 过期与 `allowExpired`、失败不缓存与重试、并发去重、业务码失败不缓存、guest/pending 隔离。
+- `src/domain/__tests__/cache/pageCacheWriteIsolation.test.js`：页面直连 API 写缓存路径（小组列表预热、评分详情、项目列表预热）的在途请求 + 切换账号/登出 guest 回归，以及同会话 token 刷新、正常回写与缓存命中路径。
 - 相关既有测试：`src/domain/__tests__/auth/session.test.js`、`src/domain/__tests__/auth/userStoreProfile.test.js`、`src/domain/__tests__/auth/requestRefresh.test.js`（会话/刷新/多标签语义）。

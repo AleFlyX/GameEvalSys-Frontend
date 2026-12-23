@@ -6,6 +6,10 @@ import { useProjectStore } from '@/stores/modules/projectStore';
 import { useLoading } from '@/composables/useLoading';
 import { useMessage } from '@/composables/useMessage';
 import { useElPagination } from '@/composables/useElPagination';
+import { isSessionSupersededError } from '@/domain/auth/session';
+import { assertSameCacheIdentity, resolveCacheIdentity } from '@/domain/cache/userCacheScope';
+
+const SUPERSEDED_PROJECT_LIST_MESSAGE = '会话已变更，忽略过期的项目列表响应';
 
 /**
  * 获取数据、分页操作
@@ -168,13 +172,18 @@ export const useScoringList = () => {
   // 获取打分项目列表
   const fetchScoringProjects = async (params = { page: 1, size: 10 }) => {
     StartInit();
+    // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得预热当前用户缓存
+    const requestIdentity = resolveCacheIdentity();
     try {
       disabled.value = true;
 
       const response = await projectApi.getAuthorizedProjectList(params)
+      assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
       console.log('use ScoringList', response.data)
       const projectList = response.data.list || [];
-      scoringList.value = await enrichCompletionRates(projectList);
+      const enrichedProjects = await enrichCompletionRates(projectList);
+      assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
+      scoringList.value = enrichedProjects;
       total.value = response.data.total || 0;
 
       // 仅在关键字段完整时预热缓存，避免把缺失字段的数据写进详情缓存
@@ -187,6 +196,8 @@ export const useScoringList = () => {
       });
 
     } catch (error) {
+      // 旧会话响应直接丢弃：不提示、不写缓存、不更新当前列表
+      if (isSessionSupersededError(error)) return;
       message.error('获取项目列表失败: ' + error);
       console.error('Error fetching projects:', error);
     } finally {
