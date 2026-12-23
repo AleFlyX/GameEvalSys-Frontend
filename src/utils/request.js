@@ -207,7 +207,10 @@ function extractBearerToken(headers) {
 async function doRefreshToken() {
   const sid = readSid();
   const epoch = getSessionEpoch();
+  const token = readToken();
   const isSessionChanged = () => getSessionEpoch() !== epoch || readSid() !== sid;
+  // 同一会话内 token 已被其他标签/请求轮换（sid 与 epoch 不变）：仅用于失败分支判定
+  const isTokenRotated = () => readToken() !== token;
 
   try {
     if (!sid) {
@@ -253,8 +256,9 @@ async function doRefreshToken() {
   } catch (error) {
     if (isSessionSupersededError(error)) throw error;
     // 退出/切换会话后晚到的刷新失败（缺 sid、业务非 200、HTTP/网络/超时等）同样按
-    // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话
-    if (isSessionChanged()) {
+    // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话；
+    // 同会话内 token 已被其他标签轮换时，旧刷新的失败同样视为过期
+    if (isSessionChanged() || isTokenRotated()) {
       const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
       if (error && typeof error === "object" && error.requestId) {
         supersededError.requestId = error.requestId;
@@ -276,13 +280,15 @@ async function doRefreshToken() {
 function startRefreshAttempt() {
   const epoch = getSessionEpoch();
   const sid = readSid();
+  const token = readToken();
   let promise;
   promise = (async () => {
     try {
       return await doRefreshToken();
     } catch (refreshError) {
       if (isSessionSupersededError(refreshError)) throw refreshError;
-      if (getSessionEpoch() !== epoch || readSid() !== sid) {
+      // 发起刷新时的 token 已被同会话其他标签轮换：旧刷新失败不得清理或提示
+      if (getSessionEpoch() !== epoch || readSid() !== sid || readToken() !== token) {
         const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
         if (refreshError && typeof refreshError === "object" && refreshError.requestId) {
           supersededError.requestId = refreshError.requestId;

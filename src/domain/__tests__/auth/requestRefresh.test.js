@@ -969,6 +969,55 @@ describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
     expect(h.message.error).toHaveBeenCalledWith('业务失败');
   });
 
+  it('同会话跨标签 token 轮换后旧刷新失败晚到：按 SESSION_SUPERSEDED 丢弃，保留新 token 且不提示', async () => {
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        return { data: { code: 401, message: 'Refresh Token无效', data: null } };
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    // 刷新在途期间：另一标签在同一会话内轮换 token（sid/epoch 不变），
+    // 直接写入共享存储且不派发 storage 事件，模拟本标签尚未处理 storage 事件的晚到窗口
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'rotated-token');
+    localStorage.setItem(LEGACY_TOKEN_KEY, 'rotated-token');
+    const epochBeforeFailure = getSessionEpoch();
+
+    // 旧刷新随后失败（业务 401）：修复前会按 sid/epoch 判定为当前会话失败并清理 + 提示
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    // 新 token 保留，不清理会话、不提示，旧刷新失败按 SESSION_SUPERSEDED 丢弃
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
+    expect(readToken()).toBe('rotated-token');
+    expect(readSid()).toBe('sid-1');
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe('rotated-token');
+    expect(localStorage.getItem(SID_KEY)).toBe('sid-1');
+    expect(getSessionEpoch()).toBe(epochBeforeFailure);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(protectedCalls).toBe(1);
+    expect(refreshCalls).toBe(1);
+  });
+
   it('等待刷新期间其他请求已刷新 token：晚到的 401 直接用新 token 重试，不重复刷新', async () => {
     startSession({ token: 'old-token', sid: 'sid-1' });
     const refreshGate = deferred();
