@@ -10,6 +10,7 @@ import {
   readToken,
   updateSession,
 } from "@/domain/auth/session";
+import { ensureRequestId, resolveRequestId } from "./requestId";
 
 const message = useMessage();
 
@@ -34,6 +35,68 @@ const refreshClient = axios.create({
 let refreshPromise = null;
 let refreshPromiseEpoch = null;
 let reloginPromptVisible = false;
+
+/* ==================== 请求诊断辅助（G06-F / Issue #23） ====================
+ * 错误日志只输出白名单字段（requestId / method / path / status / code / message），
+ * 不输出 Authorization、Cookie、请求体（可能含密码）或完整响应体；消息文本做敏感词脱敏与截断。
+ */
+const MAX_LOG_TEXT_LENGTH = 200;
+
+function redactSensitiveText(value) {
+  let text = String(value ?? "");
+  text = text.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]");
+  text = text.replace(
+    /((?:password|passwd|pwd|token|accessToken|refreshToken|authorization|secret|apiKey|cookie|sid)\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi,
+    "$1[REDACTED]",
+  );
+  if (text.length > MAX_LOG_TEXT_LENGTH) {
+    text = `${text.slice(0, MAX_LOG_TEXT_LENGTH)}...`;
+  }
+  return text;
+}
+
+function sanitizeRequestUrl(url) {
+  const text = String(url ?? "");
+  const withoutQuery = text.split("?")[0].split("#")[0];
+  return withoutQuery.length > 160 ? `${withoutQuery.slice(0, 160)}...` : withoutQuery;
+}
+
+function logRequestError(error, context = "") {
+  const requestId = resolveRequestId(error, { generateFallback: false }) || "unknown";
+  const method = String(error?.config?.method || "GET").toUpperCase();
+  const url = sanitizeRequestUrl(error?.config?.url);
+  const status = error?.response?.status ?? null;
+  const code = error?.response?.data?.code ?? error?.code ?? null;
+  const message = redactSensitiveText(
+    error?.response?.data?.message || error?.message || "请求失败",
+  );
+  console.error(`[request]${context ? ` ${context}` : ""} ${method} ${url} failed`, {
+    requestId,
+    status,
+    code,
+    message,
+  });
+}
+
+function appendRequestId(messageText, requestId) {
+  if (!messageText || !requestId) return messageText;
+  return `${messageText}（请求 ID: ${requestId}）`;
+}
+
+function attachRequestId(target, requestId) {
+  if (!target || typeof target !== "object" || !requestId) return target;
+  try {
+    Object.defineProperty(target, "requestId", {
+      value: requestId,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  } catch {
+    // 冻结对象等场景忽略，不影响业务返回
+  }
+  return target;
+}
 
 // 路由实例（用于401跳转）
 let router = null;
@@ -150,18 +213,31 @@ async function doRefreshToken() {
     if (!sid) {
       throw new Error("缺少会话标识，无法刷新登录");
     }
-    const response = await refreshClient.post("/auth/refresh", { sid });
+    let response;
+    try {
+      response = await refreshClient.post("/auth/refresh", { sid });
+    } catch (error) {
+      if (error && typeof error === "object" && !error.requestId) {
+        error.requestId = resolveRequestId(error);
+      }
+      throw error;
+    }
+    const responseRequestId = resolveRequestId(response);
     const res = response?.data;
     if (!res || res.code !== 200 || !res.data?.token) {
       const refreshError = new Error(res?.message || "刷新登录失败");
       refreshError.code = res?.code;
-      refreshError.response = { data: res, status: 200 };
+      refreshError.requestId = responseRequestId;
+      if (response?.config) refreshError.config = response.config;
+      refreshError.response = { data: res, status: 200, headers: response?.headers };
       throw refreshError;
     }
 
     // 退出/切换会话后晚到的刷新结果：禁止写回旧会话
     if (isSessionChanged()) {
-      throw createSessionSupersededError();
+      const supersededError = createSessionSupersededError();
+      supersededError.requestId = responseRequestId;
+      throw supersededError;
     }
 
     const data = res.data;
@@ -179,7 +255,11 @@ async function doRefreshToken() {
     // 退出/切换会话后晚到的刷新失败（缺 sid、业务非 200、HTTP/网络/超时等）同样按
     // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话
     if (isSessionChanged()) {
-      throw createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+      const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+      if (error && typeof error === "object" && error.requestId) {
+        supersededError.requestId = error.requestId;
+      }
+      throw supersededError;
     }
     throw error;
   }
@@ -203,8 +283,13 @@ function startRefreshAttempt() {
     } catch (refreshError) {
       if (isSessionSupersededError(refreshError)) throw refreshError;
       if (getSessionEpoch() !== epoch || readSid() !== sid) {
-        throw createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+        const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+        if (refreshError && typeof refreshError === "object" && refreshError.requestId) {
+          supersededError.requestId = refreshError.requestId;
+        }
+        throw supersededError;
       }
+      logRequestError(refreshError, "refresh failed");
       clearSession({ source: "refresh-failed" });
       promptRelogin("登录已失效，请重新登录");
       throw refreshError;
@@ -243,7 +328,9 @@ async function handleUnauthorizedError(error) {
 
   // 1) 会话已退出/切换（sid 变化，或会话已清空）：晚到的 401 不刷新、不提示、不恢复旧会话
   if (sidChanged || (sessionChanged && !tokenChanged)) {
-    return Promise.reject(createSessionSupersededError("会话已变更，忽略过期的 401"));
+    const supersededError = createSessionSupersededError("会话已变更，忽略过期的 401");
+    supersededError.requestId = resolveRequestId(error, { generateFallback: false });
+    return Promise.reject(supersededError);
   }
 
   // 2) 跳过自动刷新的接口（优先于 token 变化重试，登录/退出/刷新接口不能自动重放）
@@ -291,18 +378,32 @@ async function handleUnauthorizedError(error) {
   return service(originalRequest);
 }
 
+// 刷新实例也携带 X-Request-Id（/auth/refresh 是独立 HTTP 请求，拥有自己的请求 ID）
+refreshClient.interceptors.request.use(
+  (config) => {
+    ensureRequestId(config);
+    return config;
+  },
+  (error) => {
+    logRequestError(error, "refresh request interceptor");
+    return Promise.reject(error);
+  },
+);
+
 // -------------------------- 请求拦截器：添加token、处理请求前逻辑 --------------------------
 service.interceptors.request.use(
   async (config) => {
     // 1. 从统一会话模块读取 token（旧 key 自动迁移）
     const token = readToken();
+    config.headers = config.headers || {};
+    // 请求 ID：每个逻辑请求生成/携带合法 X-Request-Id；重试沿用 config._requestId
+    ensureRequestId(config);
     // 记录本次请求使用的凭证与会话代际，供 401 时判断退出/切换/其他刷新竞态
     config._authToken = token;
     config._authSid = readSid();
     config._sessionEpoch = getSessionEpoch();
     // 2. 自动添加Authorization请求头
     if (token) {
-      config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
     }
     // 3. GET请求防止缓存
@@ -320,7 +421,7 @@ service.interceptors.request.use(
   },
   (error) => {
     // 请求错误前置处理
-    console.error("请求拦截器错误：", error);
+    logRequestError(error, "request interceptor");
     return Promise.reject(error);
   },
 );
@@ -328,6 +429,8 @@ service.interceptors.request.use(
 // -------------------------- 响应拦截器：统一处理返回结果、错误码 --------------------------
 service.interceptors.response.use(
   (response) => {
+    const requestId = resolveRequestId(response);
+    response.requestId = requestId;
     // 处理文件流（blob）响应 - 直接返回
     if (response.data instanceof Blob) {
       return response.data;
@@ -336,40 +439,55 @@ service.interceptors.response.use(
     const res = response.data;
     // 1. 接口返回成功（code=200）
     if (res && res.code === 200) {
+      attachRequestId(res, requestId);
       return res; // 直接返回数据，业务层无需再取data
     } else {
       // 2. HTTP 200 但业务 code !== 200：业务错误（含 code=401）仅提示并 reject，不触发刷新/清理
+      logRequestError(
+        { config: response.config, response, message: res?.message },
+        "business",
+      );
+      attachRequestId(res, requestId);
+      // 保持既有错误契约：登录/业务错误 toast 文案不变（requestId 记录在控制台日志与 res.requestId）
       message.error(res?.message || "请求失败");
       return Promise.reject(res);
     }
   },
   async (error) => {
     // 3. HTTP状态码错误处理
-    console.error("响应拦截器错误：", error);
+    const requestId = resolveRequestId(error);
+    if (error && typeof error === "object") {
+      error.requestId = requestId;
+    }
     const responseData = error.response?.data;
     const backendMessage = responseData?.message;
     if (backendMessage) {
       error.message = backendMessage;
     }
+    logRequestError(error, "response");
     const status = error.response?.status;
     if (status === 401) {
       return handleUnauthorizedError(error);
     }
     switch (status) {
       case 403:
-        message.error(backendMessage || "没有权限执行该操作");
+        message.error(appendRequestId(backendMessage || "没有权限执行该操作", requestId));
         break;
       case 404:
-        message.error(backendMessage || "请求的资源不存在");
+        message.error(appendRequestId(backendMessage || "请求的资源不存在", requestId));
         break;
       case 400:
-        message.error(backendMessage || "参数错误");
+        message.error(appendRequestId(backendMessage || "参数错误", requestId));
         break;
       case 500:
-        message.error(backendMessage || "服务器内部错误，请稍后重试");
+        message.error(
+          appendRequestId(backendMessage || "服务器内部错误，请稍后重试", requestId),
+        );
         break;
       default:
-        message.error(backendMessage || error.message || "请求出错，请稍后重试");
+        message.error(
+          appendRequestId(backendMessage || error.message || "请求出错，请稍后重试", requestId),
+        );
     }
     return Promise.reject(error);
   },
