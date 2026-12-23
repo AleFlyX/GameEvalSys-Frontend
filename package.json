@@ -12,6 +12,8 @@
     "lint:check:base": "eslint . --cache --rule \"no-unused-vars: off\" --rule \"vue/multi-word-component-names: off\"",
     "test:unit": "vitest run",
     "test:gate": "vitest run",
+    "ci:write-build-meta": "node scripts/ci/write-build-meta.mjs deploy/dist/build-meta.json",
+    "ci:verify-build-meta": "node scripts/ci/verify-build-meta.mjs deploy/dist",
     "quality:check": "npm run lint:check && npm run test:gate && npm run build",
     "format": "prettier --write --experimental-cli src/"
   },

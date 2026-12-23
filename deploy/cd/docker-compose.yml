@@ -12,3 +12,9 @@ services:
       - "8999:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # 部署溯源用的容器标签；由 CD（或手工部署时的 shell 环境）注入，默认 unknown
+    # 不会改变镜像名/端口/数据卷等既有行为
+    labels:
+      org.opencontainers.image.revision: "${DEPLOY_COMMIT_SHA:-unknown}"
+      org.opencontainers.image.source: "https://github.com/AleFlyX/GameEvalSys-Frontend"
+      com.gameeval.ci-run-id: "${DEPLOY_RUN_ID:-unknown}"

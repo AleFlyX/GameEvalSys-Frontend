@@ -23,10 +23,12 @@ on:
       - "LICENSE"
       - "**/.gitignore"
 
+# 同一 ref 只保留最新一次运行；main 上旧的未完成运行被取消后不会产生可部署的 workflow_run（conclusion != success）
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 最小权限：CI 只读仓库，产物上传使用 runner 运行时令牌
 permissions:
   contents: read
 
@@ -39,11 +41,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -52,26 +56,27 @@ jobs:
       - name: Lint gate
         run: npm run lint:check
 
-      - name: Test gate (adaptive)
-        shell: bash
-        run: |
-          SCRIPTS="$(npm run)"
-          if echo "$SCRIPTS" | grep -q "test:gate"; then
-            npm run test:gate
-          elif echo "$SCRIPTS" | grep -q "test:unit"; then
-            npm run test:unit
-          elif echo "$SCRIPTS" | grep -q "test"; then
-            npm test
-          else
-            echo "No test script found, skip test gate for now."
-          fi
+      - name: Test gate
+        run: npm run test:gate
 
       - name: Build gate
         run: npm run build
 
+      # 只有可信 main（push / 手动在 main 上触发）的产物才带元数据并上传；
+      # PR 只做质量门禁，不产生可被 CD 使用的产物。
+      - name: Write build metadata
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: npm run ci:write-build-meta
+
+      - name: Verify build metadata
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: npm run ci:verify-build-meta
+
       - name: Upload build artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: build-output
-          path: deploy/dist # 与vite打包的输出路径一致，这是输出产物的位置
+          path: deploy/dist # 与 vite.config.js 的 build.outDir 一致；内含 build-meta.json
           if-no-files-found: error
+          retention-days: 30 # 保留 30 天，供 CD 自动/手动（回滚）下载
