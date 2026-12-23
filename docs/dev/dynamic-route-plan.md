@@ -1,5 +1,10 @@
 # Spring Boot 后端动态路由落地计划
 
+> **状态：历史方案（仅作设计背景参考），当前实现以代码与 [ARCHITECTURE.md](../../ARCHITECTURE.md) 为准。**
+> 本文记录 2026-05/06 的动态路由落地计划；后续 F03–F05（会话/profile 水合、权限水合与 any/all 语义、动态路由生命周期与菜单缓存隔离）已落地并改变部分细节：
+> 菜单缓存为 `menuTree:v2:<role>:<id>`（TTL 24h、版本 2），登出/会话失效经 `resetDynamicRouteState()` 卸载动态路由并清缓存，`/auth/routes` 合法空树视为成功；权限以 `/auth/me` 水合的 profile + 守卫规则为准（要求权限但权限为空时拒绝），刷新失败契约为 HTTP 200 + 业务 `code=401`，且刷新成功后旧 access token 立即失效。
+> 下文的字段清单、接口建议与实施步骤保留作历史对照，不再逐条代表当前实现；当前接口/字段见 [ARCHITECTURE.md](../../ARCHITECTURE.md) 第 5–7 节与 [docs/dev/router.md](router.md)。
+
 ## 1. 目标
 
 当前前端已经完成“登录后按角色动态注入路由”和“硬刷新预注入路由”的基础能力。下一步需要把“用户可访问哪些页面”的决策收口到后端，由 Spring Boot 统一产出可访问路由或菜单数据，前端只负责渲染与跳转。
@@ -291,18 +296,18 @@ com.example.project
 
 | componentCode           | 前端组件路径                                                                                                    | 建议的 routeName    | 描述             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------- |
-| `normal-home`           | [src/pages/normal/home/HomePage.vue](src/pages/normal/home/HomePage.vue#L1)                                     | `home`              | 首页             |
-| `normal-scoring-list`   | [src/pages/normal/scoring/list/index.vue](src/pages/normal/scoring/list/index.vue#L1)                           | `scoringList`       | 评分条目列表     |
-| `normal-scoring-groups` | [src/pages/normal/scoring/groups/index.vue](src/pages/normal/scoring/groups/index.vue#L1)                       | `scoringGroups`     | 评分分组管理     |
-| `admin-project-list`    | [src/pages/admin/project/list/index.vue](src/pages/admin/project/list/index.vue#L1)                             | `projectList`       | 项目管理列表     |
-| `admin-project-edit`    | [src/pages/admin/project/edit/index.vue](src/pages/admin/project/edit/index.vue#L1)                             | `projectEdit`       | 项目编辑页       |
-| `admin-project-group`   | [src/pages/admin/project-group/index.vue](src/pages/admin/project-group/index.vue#L1)                           | `projectGroup`      | 项目分组         |
-| `admin-reviewer-group`  | [src/pages/admin/reviewer-group/ReviewerGroupList.vue](src/pages/admin/reviewer-group/ReviewerGroupList.vue#L1) | `reviewerGroupList` | 评分组管理       |
-| `admin-user`            | [src/pages/admin/user/index.vue](src/pages/admin/user/index.vue#L1)                                             | `userList`          | 用户管理         |
-| `admin-statistic`       | [src/pages/admin/statistic/StatisticPannel.vue](src/pages/admin/statistic/StatisticPannel.vue#L1)               | `adminStatistic`    | 管理端统计面板   |
-| `public-login`          | [src/pages/public/login/LoginPage.vue](src/pages/public/login/LoginPage.vue#L1)                                 | `login`             | 登录页           |
-| `public-notfound`       | [src/pages/public/404/NotFound.vue](src/pages/public/404/NotFound.vue#L1)                                       | `notFound`          | 404 页面（兜底） |
-| `super-monitor-server`  | [src/pages/super-admin/monitor/server/index.vue](src/pages/super-admin/monitor/server/index.vue#L1)             | `monitorServer`     | 监控 - 服务页    |
+| `normal-home`           | [src/pages/normal/home/HomePage.vue](../../src/pages/normal/home/HomePage.vue#L1)                                     | `home`              | 首页             |
+| `normal-scoring-list`   | [src/pages/normal/scoring/list/index.vue](../../src/pages/normal/scoring/list/index.vue#L1)                           | `scoringList`       | 评分条目列表     |
+| `normal-scoring-groups` | [src/pages/normal/scoring/groups/index.vue](../../src/pages/normal/scoring/groups/index.vue#L1)                       | `scoringGroups`     | 评分分组管理     |
+| `admin-project-list`    | [src/pages/admin/project/list/index.vue](../../src/pages/admin/project/list/index.vue#L1)                             | `projectList`       | 项目管理列表     |
+| `admin-project-edit`    | [src/pages/admin/project/edit/index.vue](../../src/pages/admin/project/edit/index.vue#L1)                             | `projectEdit`       | 项目编辑页       |
+| `admin-project-group`   | [src/pages/admin/project-group/index.vue](../../src/pages/admin/project-group/index.vue#L1)                           | `projectGroup`      | 项目分组         |
+| `admin-reviewer-group`  | [src/pages/admin/reviewer-group/ReviewerGroupList.vue](../../src/pages/admin/reviewer-group/ReviewerGroupList.vue#L1) | `reviewerGroupList` | 评分组管理       |
+| `admin-user`            | [src/pages/admin/user/index.vue](../../src/pages/admin/user/index.vue#L1)                                             | `userList`          | 用户管理         |
+| `admin-statistic`       | [src/pages/admin/statistic/StatisticPannel.vue](../../src/pages/admin/statistic/StatisticPannel.vue#L1)               | `adminStatistic`    | 管理端统计面板   |
+| `public-login`          | [src/pages/public/login/LoginPage.vue](../../src/pages/public/login/LoginPage.vue#L1)                                 | `login`             | 登录页           |
+| `public-notfound`       | [src/pages/public/404/NotFound.vue](../../src/pages/public/404/NotFound.vue#L1)                                       | `notFound`          | 404 页面（兜底） |
+| `super-monitor-server`  | [src/pages/super-admin/monitor/server/index.vue](../../src/pages/super-admin/monitor/server/index.vue#L1)             | `monitorServer`     | 监控 - 服务页    |
 
 如何在前端注册：
 
