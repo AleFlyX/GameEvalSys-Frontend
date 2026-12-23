@@ -162,10 +162,10 @@ CI 环境变量模拟（`GITHUB_REPOSITORY=AleFlyX/GameEvalSys-Frontend`、`GITH
 
 ## 8. 已知技术债与后续建议
 
-1. **依赖漏洞**：`npm audit` 基线报告 33 个漏洞（1 low / 10 moderate / 18 high / 4 critical）；**2026-12-23 批 1 升级后（axios 1.23.0 / vite 7.3.8 / vue 3.5.48 / echarts 6.1.0 / element-plus 2.14.10）降至 23 个（1 low / 8 moderate / 10 high / 4 critical）**，剩余 high/critical 主要为 `xlsx@0.18.5`（npm 无修复版本，需替换）与 `vitest@1.6.1`/`tinypool`（开发依赖，需 major 升级）；详见 [dependency-audit.md](dependency-audit.md)。基线 high/critical 涉及
+1. **依赖漏洞**：`npm audit` 基线报告 33 个漏洞（1 low / 10 moderate / 18 high / 4 critical）；**2026-12-23 批 1 升级后（axios 1.23.0 / vite 7.3.8 / vue 3.5.48 / echarts 6.1.0 / element-plus 2.14.10）降至 23 个（1 low / 8 moderate / 10 high / 4 critical，2026-12-24 复核一致）**。残余 **4 个 critical** 为 `cross-spawn`（传递，eslint/execa 链，`fixAvailable:true`）、`tinypool`（传递，vitest 链）、嵌套 `vite@5.4.21`（vitest/vite-node 链；根 vite 7.3.8 已修复）与 `vitest@1.6.1`（直接 dev，需 major）；`xlsx@0.18.5` 为 **high**（直接 prod，npm 无修复版本）。其余 9 个 high（`brace-expansion`、`browserslist`、`flatted`、`js-yaml`、`minimatch`、`nanoid`、`rollup`、`ws`、`zod`）均可非 major 修复。**批次归属**：批 2 = `xlsx` 替换 + 17 项非 major 残余（含 `cross-spawn` 等）；批 3 = vitest 5.1.2（清除 vitest/tinypool/嵌套 vite/vite-node/esbuild 共 5 项）；**无 high/critical 以 risk-accept 结项**；逐包清单与归属见 [dependency-audit.md](dependency-audit.md) §2.5、§3。基线 high/critical 涉及
    `vite`、`vitest`、`tinypool`、`rollup`、`postcss`、`axios`、`vue`、`@vue/server-renderer`、`xlsx`、
-   `cross-spawn`、`lodash`/`lodash-es`、`js-yaml`、`form-data`、`ws` 等（含 devDependencies）。当前 CI 不因 audit
-   失败；建议单独排期升级/评估生产依赖暴露面（特别是 `xlsx@0.18.5` 在 npm 上无更新版本，需要评估替换或风险接受）。
+   `cross-spawn`、`lodash`/`lodash-es`、`js-yaml`、`form-data`、`ws` 等（含 devDependencies；其中 axios/vue/postcss/lodash/form-data 等已随批 1 修复）。当前 CI 不因 audit
+   失败；批 2/3 完成前建议保持该状态（特别是 `xlsx@0.18.5` 无 npm 修复版本，须在批 2 替换/评估，不能仅按版本升级处理）。
 2. **npm 12 allowScripts**：本地 npm 12.2.3 与 Node 24 自带 npm 11.21.3 都会提示 5 个 install script 未在
    `allowScripts` 白名单（`vue-demi`、`esbuild@0.27.2`、`esbuild@0.21.5` ×2）。当前因平台预编译包可用，
    安装/构建/测试均通过；未来 npm 若强制阻止脚本可能影响安装，需要显式 review/approve 或调整依赖。
