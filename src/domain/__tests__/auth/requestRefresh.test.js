@@ -95,6 +95,7 @@ import service, { __resetRequestStateForTests, setRouter } from '@/utils/request
 import { useUserStore } from '@/stores/modules/userStore';
 import {
   ACCESS_TOKEN_KEY,
+  AUTH_STORAGE_KEYS,
   EXPIRE_TIME_KEY,
   LEGACY_TOKEN_KEY,
   SESSION_SUPERSEDED,
@@ -102,7 +103,9 @@ import {
   USER_INFO_KEY,
   __resetSessionForTests,
   getSessionEpoch,
+  handleStorageEvent,
   isSessionSupersededError,
+  readSid,
   readToken,
   startSession,
 } from '@/domain/auth/session';
@@ -147,6 +150,33 @@ const refreshSuccessResponse = (overrides = {}) => ({
 const okResponse = (data = { ok: true }) => ({
   data: { code: 200, message: 'ok', data },
 });
+
+/** 模拟另一标签页退出旧会话：清除共享存储中的认证 key，并向本标签派发 storage 事件 */
+const simulateOtherTabLogout = () => {
+  AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  return handleStorageEvent({ key: ACCESS_TOKEN_KEY, newValue: null });
+};
+
+/** 模拟另一标签页登录新会话：写入新 token/sid 等，并向本标签派发 storage 事件 */
+const simulateOtherTabLogin = ({
+  token = 'login2-token',
+  sid = 'sid-2',
+  expireTime = 'new-session-expire',
+  userInfo = { id: 2, username: 'bob', role: 'scorer' },
+} = {}) => {
+  localStorage.setItem(ACCESS_TOKEN_KEY, token);
+  localStorage.setItem(LEGACY_TOKEN_KEY, token);
+  localStorage.setItem(SID_KEY, sid);
+  localStorage.setItem(EXPIRE_TIME_KEY, expireTime);
+  localStorage.setItem(USER_INFO_KEY, JSON.stringify(userInfo));
+  return handleStorageEvent({ key: ACCESS_TOKEN_KEY, newValue: token });
+};
+
+/** 模拟另一标签页完成“退出旧会话 → 登录新会话”的跨标签切换 */
+const simulateOtherTabSessionSwitch = () => {
+  simulateOtherTabLogout();
+  return simulateOtherTabLogin();
+};
 
 describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
   beforeEach(() => {
@@ -566,6 +596,268 @@ describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
     expect(store.token).toBe('refreshed-2');
     expect(store.isLogin).toBe(true);
     expect(h.showMsgBox).not.toHaveBeenCalled();
+  });
+
+  it('旧会话在途刷新业务失败（200+code 401）晚到：按 SESSION_SUPERSEDED 丢弃，保留已登录的新会话', async () => {
+    const store = useUserStore();
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        return { data: { code: 401, message: 'Refresh Token无效', data: null } };
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    // 刷新在途期间：另一标签退出旧会话 A 并登录新会话 B（epoch 递增，共享存储写入新 token/sid）
+    simulateOtherTabSessionSwitch();
+    const epochAfterSwitch = getSessionEpoch();
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+
+    // 旧刷新随后失败（业务 401）：旧代码会清理新会话并提示重登
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    // 新会话完整保留：token/sid/localStorage/Store 均不受旧刷新失败影响
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe('login2-token');
+    expect(localStorage.getItem(SID_KEY)).toBe('sid-2');
+    expect(localStorage.getItem(EXPIRE_TIME_KEY)).toBe('new-session-expire');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    // 旧刷新失败按 SESSION_SUPERSEDED 丢弃，不重试原请求
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
+    expect(protectedCalls).toBe(1);
+  });
+
+  it('旧会话在途刷新超时晚到：按 SESSION_SUPERSEDED 丢弃，保留已登录的新会话且不提示', async () => {
+    const store = useUserStore();
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        const timeoutError = new Error('timeout of 10000ms exceeded');
+        timeoutError.code = 'ECONNABORTED';
+        timeoutError.isAxiosError = true;
+        throw timeoutError;
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    simulateOtherTabSessionSwitch();
+    const epochAfterSwitch = getSessionEpoch();
+
+    // 旧刷新随后网络超时：不得清理新会话、不得弹重登提示
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
+    expect(protectedCalls).toBe(1);
+  });
+
+  it('跨标签“退出旧会话→登录新会话”事件序列后，旧刷新 5xx 失败晚到：不清理新会话、不提示', async () => {
+    const store = useUserStore();
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        throw httpError(cfg, 503, { code: 503, message: '服务暂不可用' });
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    // 步骤 1：另一标签退出旧会话 → 本标签收到 storage 事件后清理会话并递增 epoch
+    const logoutEvent = simulateOtherTabLogout();
+    expect(logoutEvent).toMatchObject({ type: 'cleared', external: true });
+    expect(store.isLogin).toBe(false);
+    expect(readToken()).toBe('');
+    expect(readSid()).toBe('');
+
+    // 步骤 2：另一标签登录新会话 → 本标签同步到新 token/sid 并再次递增 epoch
+    const loginEvent = simulateOtherTabLogin();
+    expect(loginEvent).toMatchObject({ type: 'synced', tokenChanged: true, external: true });
+    const epochAfterSwitch = getSessionEpoch();
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+
+    // 步骤 3：旧会话在途刷新返回 5xx → 按 SESSION_SUPERSEDED 丢弃，新会话保留且不提示
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(localStorage.getItem(SID_KEY)).toBe('sid-2');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
+    expect(protectedCalls).toBe(1);
+  });
+
+  it('旧会话缺少 sid 时刷新失败晚到（另一标签在本标签处理 401 间隙登录新会话）：按 SESSION_SUPERSEDED 丢弃', async () => {
+    const store = useUserStore();
+    // 旧会话只有 token、没有 sid（历史登录态或会话字段缺失）
+    startSession({ token: 'old-token' });
+    expect(readSid()).toBe('');
+
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    let epochAfterSwitch = null;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        return refreshSuccessResponse();
+      }
+      if (cfg.url === '/old-request-2') {
+        // 旧请求 2 的 401 在旧请求 1 之后返回：两次微任务让旧请求 1 的“缺 sid”刷新失败
+        // 先进入处理链，再模拟另一标签完成“退出旧会话 + 登录新会话”，
+        // 等价于真实浏览器中另一标签在旧刷新失败被处理的间隙完成切换。
+        await Promise.resolve();
+        await Promise.resolve();
+        simulateOtherTabSessionSwitch();
+        epochAfterSwitch = getSessionEpoch();
+        throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const firstRequest = service.get('/old-request-1');
+    const secondRequest = service.get('/old-request-2');
+    const [firstError, secondError] = await Promise.all([
+      firstRequest.catch((err) => err),
+      secondRequest.catch((err) => err),
+    ]);
+
+    // 缺 sid 时不发出刷新请求；两条旧请求的失败都按 SESSION_SUPERSEDED 丢弃
+    expect(refreshCalls).toBe(0);
+    expect(protectedCalls).toBe(1);
+
+    // 新会话完整保留，且旧失败处理未额外清理/递增 epoch
+    expect(epochAfterSwitch).not.toBeNull();
+    expect(store.isLogin).toBe(true);
+    expect(store.token).toBe('login2-token');
+    expect(store.sid).toBe('sid-2');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe('login2-token');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(isSessionSupersededError(firstError)).toBe(true);
+    expect(isSessionSupersededError(secondError)).toBe(true);
+    expect(firstError.code).toBe(SESSION_SUPERSEDED);
+  });
+
+  it('另一标签退出后旧会话在途刷新失败（会话已清空、sid 缺失）：按 SESSION_SUPERSEDED 丢弃，不弹重登提示', async () => {
+    const store = useUserStore();
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        return { data: { code: 401, message: 'Refresh Token无效', data: null } };
+      }
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    // 刷新在途期间另一标签退出旧会话：本标签会话被清空、sid 缺失、epoch 递增
+    simulateOtherTabLogout();
+    expect(readToken()).toBe('');
+    expect(readSid()).toBe('');
+    expect(store.isLogin).toBe(false);
+    const epochAfterLogout = getSessionEpoch();
+
+    // 旧刷新随后失败：用户已主动退出，不得再清理/递增 epoch/弹重登提示
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(readToken()).toBe('');
+    expect(readSid()).toBe('');
+    expect(store.isLogin).toBe(false);
+    expect(getSessionEpoch()).toBe(epochAfterLogout);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
   });
 
   it('跳过 /auth/login 的刷新：401 只提示登录失败，不刷新、不清会话、不弹重登提示', async () => {

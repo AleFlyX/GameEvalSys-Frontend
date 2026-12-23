@@ -49,13 +49,16 @@ export function setRouter(r) {
  *      · login 401：仅提示登录失败，不清理现有会话、不弹“登录已失效”；
  *      · logout 401：不刷新、不弹重登提示，清理会话（userStore.logout finally 仍会兜底清理）；
  *      · refresh 401（若经 service 发出）：清理会话并提示重新登录。
- *    - 退出/切换会话后晚到的 401 或晚到的刷新响应：通过 epoch + sid/token 比对识别，不再刷新、不写回旧会话、不提示。
+ *    - 退出/切换会话后晚到的 401、晚到的刷新响应或晚到的刷新失败：通过 epoch + sid/token 比对识别，
+ *      不再刷新、不写回旧会话、不清理新会话、不提示。
  * 2. HTTP 200 响应体业务 code：
  *    - code === 200：视为成功返回 res；
  *    - code !== 200：视为业务错误（含 code=401，例如登录用户名/密码错误），message.error 后 reject(res)，
  *      不触发刷新、不清理会话（/auth/login 的 code=401 不能当成会话过期）。
  *    - `/auth/refresh` 走 raw refreshClient，不经过本响应拦截器；doRefreshToken 自行校验业务 code 与 token，
- *      任何非 200 业务码（含 code=401）都按刷新失败处理 → 清理会话并提示重登。
+ *      任何非 200 业务码（含 code=401）都按刷新失败处理 → 清理会话并提示重登；
+ *      但若该失败属于已退出/已切换会话的旧刷新（epoch 或 sid 已变化），则转为 SESSION_SUPERSEDED 丢弃，
+ *      不清理、不提示，避免误伤另一标签已登录的新会话。
  * 3. /auth/me 的失败由 userStore 的 profile 状态机处理：401 清会话；业务/网络错误保留 token 并标记 failed。
  */
 
@@ -134,46 +137,95 @@ function extractBearerToken(headers) {
  * 刷新 Token
  * - 使用 raw refreshClient（withCredentials 携带 HttpOnly refresh cookie），不经过响应拦截器
  * - 校验业务 code === 200 且返回 token；否则抛出刷新失败错误
- * - 返回前校验会话代际与 sid：退出/切换会话后晚到的响应直接丢弃（SESSION_SUPERSEDED），不写回旧会话
+ * - 成功与失败都在返回/抛出前校验会话代际与 sid：退出/切换会话后晚到的响应或失败
+ *   统一转为 SESSION_SUPERSEDED 丢弃，不写回旧会话，也不让调用方清理新会话
  * @returns {Promise<string>} 新的 access token
  */
 async function doRefreshToken() {
   const sid = readSid();
   const epoch = getSessionEpoch();
-  if (!sid) {
-    throw new Error("缺少会话标识，无法刷新登录");
-  }
-  const response = await refreshClient.post("/auth/refresh", { sid });
-  const res = response?.data;
-  if (!res || res.code !== 200 || !res.data?.token) {
-    const refreshError = new Error(res?.message || "刷新登录失败");
-    refreshError.code = res?.code;
-    refreshError.response = { data: res, status: 200 };
-    throw refreshError;
-  }
+  const isSessionChanged = () => getSessionEpoch() !== epoch || readSid() !== sid;
 
-  // 退出/切换会话后晚到的刷新结果：禁止写回旧会话
-  if (getSessionEpoch() !== epoch || readSid() !== sid) {
-    throw createSessionSupersededError();
-  }
+  try {
+    if (!sid) {
+      throw new Error("缺少会话标识，无法刷新登录");
+    }
+    const response = await refreshClient.post("/auth/refresh", { sid });
+    const res = response?.data;
+    if (!res || res.code !== 200 || !res.data?.token) {
+      const refreshError = new Error(res?.message || "刷新登录失败");
+      refreshError.code = res?.code;
+      refreshError.response = { data: res, status: 200 };
+      throw refreshError;
+    }
 
-  const data = res.data;
-  updateSession(
-    {
-      token: data.token,
-      ...(data.sid ? { sid: data.sid } : {}),
-      ...(data.expireTime ? { expireTime: data.expireTime } : {}),
-    },
-    "refresh",
-  );
-  return data.token;
+    // 退出/切换会话后晚到的刷新结果：禁止写回旧会话
+    if (isSessionChanged()) {
+      throw createSessionSupersededError();
+    }
+
+    const data = res.data;
+    updateSession(
+      {
+        token: data.token,
+        ...(data.sid ? { sid: data.sid } : {}),
+        ...(data.expireTime ? { expireTime: data.expireTime } : {}),
+      },
+      "refresh",
+    );
+    return data.token;
+  } catch (error) {
+    if (isSessionSupersededError(error)) throw error;
+    // 退出/切换会话后晚到的刷新失败（缺 sid、业务非 200、HTTP/网络/超时等）同样按
+    // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话
+    if (isSessionChanged()) {
+      throw createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+    }
+    throw error;
+  }
+}
+
+/**
+ * 发起一次刷新尝试（单飞共享）：
+ * - 记录尝试开始时的会话代际与 sid
+ * - 刷新失败时在清理/提示前再次核对会话：若期间已退出/切换会话（例如另一标签退出并登录新会话，
+ *   或失败处理间隙会话发生切换），旧刷新失败转为 SESSION_SUPERSEDED 丢弃，不清理、不提示
+ * - 非过期失败才清理会话并提示重新登录（同一刷新尝试只处理一次，避免并发等待者重复清理）
+ * @returns {Promise<string>} 新的 access token
+ */
+function startRefreshAttempt() {
+  const epoch = getSessionEpoch();
+  const sid = readSid();
+  let promise;
+  promise = (async () => {
+    try {
+      return await doRefreshToken();
+    } catch (refreshError) {
+      if (isSessionSupersededError(refreshError)) throw refreshError;
+      if (getSessionEpoch() !== epoch || readSid() !== sid) {
+        throw createSessionSupersededError("会话已变更，忽略过期的刷新失败");
+      }
+      clearSession({ source: "refresh-failed" });
+      promptRelogin("登录已失效，请重新登录");
+      throw refreshError;
+    }
+  })().finally(() => {
+    if (refreshPromise === promise) {
+      refreshPromise = null;
+      refreshPromiseEpoch = null;
+    }
+  });
+  refreshPromise = promise;
+  refreshPromiseEpoch = epoch;
+  return promise;
 }
 
 /**
  * 处理 HTTP 401：
  * - 会话已退出/切换/其他请求已刷新 → 直接重试一次（仅同会话 token 轮换）或静默丢弃
  * - login/logout/refresh 跳过刷新
- * - 其余 401：并发共享一次刷新；成功后重试原请求一次；失败统一清理 + 提示重新登录
+ * - 其余 401：并发共享一次刷新；成功后重试原请求一次；失败时在刷新尝试内按会话代际/sid 校验，
+ *   过期失败按 SESSION_SUPERSEDED 丢弃，其余统一清理 + 提示重新登录
  * @param {Error} error
  * @returns {Promise<any>}
  */
@@ -225,34 +277,18 @@ async function handleUnauthorizedError(error) {
     return Promise.reject(error);
   }
 
-  // 5) 正常刷新：多个并发 401 共享同一个 refreshPromise
-  try {
-    originalRequest._retry = true;
-    const currentEpoch = getSessionEpoch();
-    // 仅复用同一会话代际的刷新；退出/重新登录后不复用旧会话的在途刷新 promise
-    if (!refreshPromise || refreshPromiseEpoch !== currentEpoch) {
-      const promise = doRefreshToken().finally(() => {
-        if (refreshPromise === promise) {
-          refreshPromise = null;
-          refreshPromiseEpoch = null;
-        }
-      });
-      refreshPromise = promise;
-      refreshPromiseEpoch = currentEpoch;
-    }
-    const newToken = await refreshPromise;
-    originalRequest.headers = originalRequest.headers || {};
-    originalRequest.headers.Authorization = `Bearer ${newToken}`;
-    return service(originalRequest);
-  } catch (refreshError) {
-    if (isSessionSupersededError(refreshError)) {
-      // 退出/切换会话期间返回的刷新结果：不写回、不清理、不提示
-      return Promise.reject(refreshError);
-    }
-    clearSession({ source: "refresh-failed" });
-    promptRelogin("登录已失效，请重新登录");
-    return Promise.reject(refreshError);
+  // 5) 正常刷新：多个并发 401 共享同一个 refreshPromise；
+  //    失败时的会话校验、清理与重登提示统一在 startRefreshAttempt 内处理
+  originalRequest._retry = true;
+  const currentEpoch = getSessionEpoch();
+  // 仅复用同一会话代际的刷新；退出/重新登录后不复用旧会话的在途刷新 promise
+  if (!refreshPromise || refreshPromiseEpoch !== currentEpoch) {
+    startRefreshAttempt();
   }
+  const newToken = await refreshPromise;
+  originalRequest.headers = originalRequest.headers || {};
+  originalRequest.headers.Authorization = `Bearer ${newToken}`;
+  return service(originalRequest);
 }
 
 // -------------------------- 请求拦截器：添加token、处理请求前逻辑 --------------------------
