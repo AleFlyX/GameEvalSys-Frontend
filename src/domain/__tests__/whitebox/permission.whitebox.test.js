@@ -4,14 +4,18 @@
  * 覆盖目标：
  * - normalizeStringList: 语句覆盖, 分支覆盖 (null/undefined/非数组, 空值过滤, 去重)
  * - hasAnyIntersection: 分支覆盖 (source/target为空, 有交集/无交集)
- * - canAccessRouteByRoles: 分支覆盖 (routeRoles为空/非空, 角色匹配/不匹配)
- * - canAccessRouteByPermissions: 分支覆盖 (routePermissions为空, userPermissions为空, 交集/无交集)
+ * - hasAllItems: 分支覆盖 (required为空, granted为空, 全部包含/缺失)
+ * - canAccessRouteByRoles: 分支覆盖 (routeRoles为空/非空, 用户角色字符串/数组, 角色匹配/不匹配/缺失)
+ * - canAccessRouteByPermissions: 分支覆盖 (routePermissions为空, userPermissions为空/缺失, any/all 模式)
+ * - canAccessRouteByPermissionRules: 分支覆盖 (meta 空, any/all/别名/组合)
  * - 条件覆盖: 所有布尔表达式取真/假
  */
 import { describe, expect, it } from 'vitest';
 import {
+  canAccessRouteByPermissionRules,
   canAccessRouteByPermissions,
   canAccessRouteByRoles,
+  hasAllItems,
   hasAnyIntersection,
   normalizeStringList,
 } from '../../auth/permission';
@@ -59,6 +63,21 @@ describe('[白盒] permission.js - 语句与分支覆盖', () => {
     });
   });
 
+  /* ============ hasAllItems ============ */
+  describe('hasAllItems', () => {
+    it('分支覆盖：required 为空 → true', () => {
+      expect(hasAllItems([], [])).toBe(true);
+      expect(hasAllItems([], ['a'])).toBe(true);
+    });
+    it('分支覆盖：required 非空且 granted 为空 → false', () => {
+      expect(hasAllItems(['a'], [])).toBe(false);
+    });
+    it('条件覆盖：全部包含 → true；缺失 → false', () => {
+      expect(hasAllItems(['a', 'b'], ['a', 'b', 'c'])).toBe(true);
+      expect(hasAllItems(['a', 'b'], ['a'])).toBe(false);
+    });
+  });
+
   /* ============ canAccessRouteByRoles ============ */
   describe('canAccessRouteByRoles', () => {
     it('分支覆盖：routeRoles 为空 → true', () => {
@@ -72,6 +91,15 @@ describe('[白盒] permission.js - 语句与分支覆盖', () => {
     it('分支覆盖：routeRoles 不含目标角色 → false', () => {
       expect(canAccessRouteByRoles(['super_admin'], 'admin')).toBe(false);
     });
+    it('分支覆盖：用户角色为数组（profile.roles）时任一命中即可', () => {
+      expect(canAccessRouteByRoles(['admin'], ['normal', 'admin'])).toBe(true);
+      expect(canAccessRouteByRoles(['admin'], ['normal'])).toBe(false);
+    });
+    it('分支覆盖：用户角色为空或缺失且路由有角色要求 → false', () => {
+      expect(canAccessRouteByRoles(['admin'], '')).toBe(false);
+      expect(canAccessRouteByRoles(['admin'], undefined)).toBe(false);
+      expect(canAccessRouteByRoles(['admin'], [])).toBe(false);
+    });
   });
 
   /* ============ canAccessRouteByPermissions ============ */
@@ -79,17 +107,62 @@ describe('[白盒] permission.js - 语句与分支覆盖', () => {
     it('分支覆盖：routePermissions 为空 → true', () => {
       expect(canAccessRouteByPermissions([], ['perm:view'])).toBe(true);
       expect(canAccessRouteByPermissions(null, ['perm:view'])).toBe(true);
+      expect(canAccessRouteByPermissions([], [])).toBe(true);
     });
-    it('分支覆盖：userPermissions 为空 → true', () => {
-      // 注意：当 routePermissions 非空但 userPermissions 为空时，normalizedUserPermissions 为空
-      // 走 if (!normalizedUserPermissions.length) return true;
-      expect(canAccessRouteByPermissions(['perm:a'], [])).toBe(true);
+    it('分支覆盖：userPermissions 为空/缺失且 routePermissions 非空 → false（收紧语义）', () => {
+      expect(canAccessRouteByPermissions(['perm:a'], [])).toBe(false);
+      expect(canAccessRouteByPermissions(['perm:a'], undefined)).toBe(false);
+      expect(canAccessRouteByPermissions(['perm:a'], null)).toBe(false);
     });
-    it('分支覆盖：有交集 → true', () => {
+    it('分支覆盖：any 模式有交集 → true', () => {
       expect(canAccessRouteByPermissions(['perm:a'], ['perm:a', 'perm:b'])).toBe(true);
     });
-    it('分支覆盖：无交集 → false', () => {
+    it('分支覆盖：any 模式无交集 → false', () => {
       expect(canAccessRouteByPermissions(['perm:a'], ['perm:b'])).toBe(false);
+    });
+    it('分支覆盖：all 模式全部包含 → true；缺一 → false', () => {
+      expect(canAccessRouteByPermissions(['perm:a', 'perm:b'], ['perm:a', 'perm:b'], { mode: 'all' })).toBe(true);
+      expect(canAccessRouteByPermissions(['perm:a', 'perm:b'], ['perm:a'], 'all')).toBe(false);
+      expect(canAccessRouteByPermissions(['perm:a'], ['perm:a'], 'ALL')).toBe(true);
+    });
+    it('分支覆盖：模式缺省/非法值回退 any；all 模式下无用户权限直接 false', () => {
+      expect(canAccessRouteByPermissions(['perm:a'], ['perm:a'], { mode: 'unknown' })).toBe(true);
+      expect(canAccessRouteByPermissions(['perm:a'], ['perm:a'], 'weird')).toBe(true);
+      expect(canAccessRouteByPermissions(['perm:a'], [], 'all')).toBe(false);
+    });
+  });
+
+  /* ============ canAccessRouteByPermissionRules ============ */
+  describe('canAccessRouteByPermissionRules', () => {
+    it('分支覆盖：meta 为空/非对象 → true', () => {
+      expect(canAccessRouteByPermissionRules(null, [])).toBe(true);
+      expect(canAccessRouteByPermissionRules(undefined, [])).toBe(true);
+      expect(canAccessRouteByPermissionRules('meta', [])).toBe(true);
+    });
+    it('分支覆盖：permissionCodes 为空 → 回退 permissions 别名', () => {
+      expect(canAccessRouteByPermissionRules({ permissionCodes: [], permissions: ['perm:a'] }, ['perm:a'])).toBe(true);
+      expect(canAccessRouteByPermissionRules({ permissionCodes: [], permissions: ['perm:a'] }, ['perm:b'])).toBe(false);
+      expect(canAccessRouteByPermissionRules({ permissionCodes: [], permissions: [] }, [])).toBe(true);
+    });
+    it('分支覆盖：permissionCodesAll 为空 → 回退 permissionsAll 别名', () => {
+      expect(
+        canAccessRouteByPermissionRules({ permissionCodesAll: [], permissionsAll: ['perm:a', 'perm:b'] }, ['perm:a', 'perm:b']),
+      ).toBe(true);
+      expect(
+        canAccessRouteByPermissionRules({ permissionCodesAll: [], permissionsAll: ['perm:a', 'perm:b'] }, ['perm:a']),
+      ).toBe(false);
+    });
+    it('分支覆盖：any 未命中直接 false', () => {
+      expect(canAccessRouteByPermissionRules({ permissionCodes: ['perm:a'] }, ['perm:b'])).toBe(false);
+    });
+    it('分支覆盖：any 通过后 all 未命中 → false；都命中 → true', () => {
+      const meta = { permissionCodes: ['perm:a'], permissionCodesAll: ['perm:b'] };
+      expect(canAccessRouteByPermissionRules(meta, ['perm:a'])).toBe(false);
+      expect(canAccessRouteByPermissionRules(meta, ['perm:a', 'perm:b'])).toBe(true);
+    });
+    it('分支覆盖：仅 all 要求，命中/未命中', () => {
+      expect(canAccessRouteByPermissionRules({ permissionCodesAll: ['perm:a'] }, ['perm:a'])).toBe(true);
+      expect(canAccessRouteByPermissionRules({ permissionCodesAll: ['perm:a'] }, [])).toBe(false);
     });
   });
 });
