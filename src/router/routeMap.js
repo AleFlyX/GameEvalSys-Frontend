@@ -1,6 +1,7 @@
 // 本地的 componentCode -> 组件 映射表
 // 后端返回的 componentCode 应当映射到这里的条目
 // 未命中的 componentCode 会返回 404 页面作为兜底，避免运行时报错，并输出可定位的诊断日志
+import { isPageAgentAvailable } from '@/domain/pageAgent/config';
 const NotFound = () => import('@/pages/public/404/NotFound.vue');
 
 // 标记 404 兜底组件，供 converter 识别“未知组件”并在 meta 上做诊断标记（不依赖模块互相导入）
@@ -50,7 +51,10 @@ if (import.meta.env.VITE_SHOW_TEST_ROUTES === 'true') {
   const uploadFile = () => import("@/test/pages/uploadFile/uploadFileSingleThread.vue")
   routeMap['test-router-tree'] = () => import('@/test/pages/routerTreeData.vue');
   routeMap['test-dialog'] = testDialog;
-  routeMap['test-agent'] = testAgent;
+  // 实验性 Page Agent 默认关闭：关闭时不注册测试入口，避免加载测试页/外部端点
+  if (isPageAgentAvailable()) {
+    routeMap['test-agent'] = testAgent;
+  }
   routeMap['login-test'] = loginTest;
   routeMap['upload-file'] = uploadFile;
   routeMap['testChunkedUploader'] = () => import("@/test/pages/testChunkedUploader.vue")

@@ -11,7 +11,7 @@
     <ul v-if="!isCollapsed" class="nav-items">
       <MenuTree :nodes="menuTree" :collapsed="isCollapsed" />
 
-      <MenuItem v-if="userStore.isAdmin" :active="showAgent" label="使用PageAgent" @click="handleAgentShow">
+      <MenuItem v-if="pageAgentEntryVisible" :active="showAgent" label="使用PageAgent" @click="handleAgentShow">
         <template #prefix>
           <el-icon>
             <component :is="elementIconMap.ChatSquare" />
@@ -40,6 +40,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { useUserStore } from "@/stores/modules/userStore";
+import { canShowPageAgentEntry } from "@/domain/pageAgent/config";
 import { elementIconMap } from "@/utils/elementIcons";
 import { menuTree as dynamicMenuTree, routesReady } from "@/domain/dynamicRoutes/dynamicRouteState.js";
 import BrandIcon from "../../../components/icons/BrandIcon.vue";
@@ -51,6 +52,10 @@ defineOptions({
 });
 
 const userStore = useUserStore();
+// Page Agent 为实验功能：仅开关开启、端点配置合法且当前用户为管理员时展示入口
+const pageAgentEntryVisible = computed(() =>
+  canShowPageAgentEntry({ isAdmin: userStore.isAdmin })
+);
 const normalizePath = (path) => {
   if (!path) return "";
   return path.startsWith("/") ? path : `/${path}`;
@@ -105,7 +110,7 @@ const flattenMenuTree = (nodes = []) => {
 const collapsedMenus = computed(() => {
   const menus = flattenMenuTree(menuTree.value);
 
-  if (userStore.isAdmin) {
+  if (pageAgentEntryVisible.value) {
     menus.push({
       key: "agent-toggle",
       path: "",

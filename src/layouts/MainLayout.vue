@@ -15,7 +15,7 @@
 </template>
 
 <script setup>
-import { ref, watch, nextTick } from 'vue';
+import { ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useRoute, RouterView } from 'vue-router';
 import { useLoading } from '@/composables/useLoading';
 import { usePageAgent } from '@/composables/usePageAgent';
@@ -42,10 +42,17 @@ watch(
 );
 
 const agent = usePageAgent();
-const handleShowAgent = (event) => {
-  if (event) agent.show();
-  else agent.close();
-}
+const handleShowAgent = async (event) => {
+  if (event) {
+    await agent.show();
+  } else {
+    agent.close();
+  }
+};
+// 离开主布局时中止 Page Agent 任务并释放实例/面板（含取消在途初始化），避免残留 DOM/监听影响后续页面
+onBeforeUnmount(() => {
+  agent.close();
+});
 </script>
 <style scoped>
 .index {

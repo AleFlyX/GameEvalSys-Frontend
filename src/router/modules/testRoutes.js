@@ -1,6 +1,19 @@
+import { isPageAgentAvailable } from '@/domain/pageAgent/config';
+
 const testDialog = () => import('@/test/pages/testDialog.vue')
 const testAgent = () => import('@/test/pages/agent.vue')
 const loginTest = () => import("@/test/pages/LoginTest.vue")
+
+// 实验性 Page Agent 默认关闭：关闭时不暴露测试入口
+const pageAgentRoutes = isPageAgentAvailable()
+  ? [{
+    path: 'agent',
+    name: 'testAgent',
+    component: testAgent,
+    meta: { title: "agent", roles: ["super_admin", "admin"], test: true },
+  }]
+  : []
+
 export const test = [
   {
     path: 'test',
@@ -8,12 +21,7 @@ export const test = [
     component: testDialog,
     meta: { title: "首页", roles: ["super_admin", "admin"], test: true },
   },
-  {
-    path: 'agent',
-    name: 'testAgent',
-    component: testAgent,
-    meta: { title: "agent", roles: ["super_admin", "admin"], test: true },
-  },
+  ...pageAgentRoutes,
   {
     path: "login-test",
     name: "loginTest",
