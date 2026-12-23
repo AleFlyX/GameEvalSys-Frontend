@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pageAgentMock = vi.hoisted(() => {
@@ -6,12 +8,21 @@ const pageAgentMock = vi.hoisted(() => {
     ctorCalls: [],
     panelShow: vi.fn(),
     panelDispose: vi.fn(),
+    stop: vi.fn(),
+    dispose: vi.fn(),
     shouldThrow: false,
+    onConstruct: null,
   };
   const PageAgent = vi.fn(function (config) {
     state.ctorCalls.push(config);
     if (state.shouldThrow) throw new Error('page-agent init failed');
-    return { panel: { show: state.panelShow, dispose: state.panelDispose } };
+    const instance = {
+      panel: { show: state.panelShow, dispose: state.panelDispose },
+      stop: state.stop,
+      dispose: state.dispose,
+    };
+    state.onConstruct?.(instance);
+    return instance;
   });
   return { state, PageAgent };
 });
@@ -29,6 +40,7 @@ import {
   isPageAgentEnabled,
   resolvePageAgentConfig,
 } from '@/domain/pageAgent/config';
+import { releasePageAgent } from '@/domain/pageAgent/lifecycle';
 
 const enabledEnv = {
   VITE_ENABLE_PAGE_AGENT: 'true',
@@ -50,8 +62,11 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
     pageAgentMock.state.moduleLoaded = 0;
     pageAgentMock.state.ctorCalls = [];
     pageAgentMock.state.shouldThrow = false;
+    pageAgentMock.state.onConstruct = null;
     pageAgentMock.state.panelShow.mockReset();
     pageAgentMock.state.panelDispose.mockReset();
+    pageAgentMock.state.stop.mockReset();
+    pageAgentMock.state.dispose.mockReset();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -151,7 +166,7 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
       expect(pageAgentMock.state.ctorCalls).toHaveLength(0);
     });
 
-    it('开启且端点合法：按 env 配置懒加载并显示面板；重复 show 复用实例；close 销毁面板', async () => {
+    it('开启且端点合法：按 env 配置懒加载并显示面板；重复 show 复用实例；close 中止任务并释放实例/面板', async () => {
       stubEnv(enabledEnv);
       const agent = usePageAgent();
       expect(agent.isAvailable()).toBe(true);
@@ -166,19 +181,75 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
       ]);
       expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
       expect(agent.isActive()).toBe(true);
+      expect(pageAgentMock.state.stop).not.toHaveBeenCalled();
+      expect(pageAgentMock.state.dispose).not.toHaveBeenCalled();
 
       await expect(agent.show()).resolves.toBe(true);
       expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
       expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(2);
 
       agent.close();
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
       expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
       expect(agent.isActive()).toBe(false);
       expect(() => agent.close()).not.toThrow();
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
       expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
     });
 
-    it('并发 show 共享同一次初始化；构造异常被隔离且可重试恢复', async () => {
+    it('并发 show 共享同一次初始化，只构造并显示一次', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+
+      const [first, second] = await Promise.all([agent.show(), agent.show()]);
+      expect(first).toBe(true);
+      expect(second).toBe(true);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(true);
+    });
+
+    it('初始化期间 close（MainLayout 卸载场景）取消本次初始化；close 后重新 show 不受旧初始化干扰', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+
+      const cancelled = agent.show();
+      agent.close();
+      // close 后立刻再次 show：应发起新的初始化，而不是等待已取消的旧 Promise
+      const restarted = agent.show();
+
+      await expect(cancelled).resolves.toBe(false);
+      await expect(restarted).resolves.toBe(true);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(true);
+    });
+
+    it('初始化构造完成、显示前被 close（重入）：释放已创建实例且不显示面板，之后可重新初始化', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+      pageAgentMock.state.onConstruct = () => {
+        agent.close();
+      };
+
+      await expect(agent.show()).resolves.toBe(false);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
+      expect(pageAgentMock.state.panelShow).not.toHaveBeenCalled();
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(false);
+
+      pageAgentMock.state.onConstruct = null;
+      await expect(agent.show()).resolves.toBe(true);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(2);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(true);
+    });
+
+    it('并发 show 构造异常被隔离且可重试恢复', async () => {
       stubEnv(enabledEnv);
       pageAgentMock.state.shouldThrow = true;
       const agent = usePageAgent();
@@ -188,6 +259,9 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
       expect(second).toBe(false);
       expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
       expect(pageAgentMock.state.panelShow).not.toHaveBeenCalled();
+      expect(pageAgentMock.state.stop).not.toHaveBeenCalled();
+      expect(pageAgentMock.state.dispose).not.toHaveBeenCalled();
+      expect(pageAgentMock.state.panelDispose).not.toHaveBeenCalled();
       expect(agent.isActive()).toBe(false);
       expect(console.warn).toHaveBeenCalled();
 
@@ -196,6 +270,73 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
       expect(pageAgentMock.state.ctorCalls).toHaveLength(2);
       expect(agent.isActive()).toBe(true);
       expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
+    });
+
+    it('panel.show() 抛错时释放已创建实例（stop/dispose/panel.dispose），且可重试成功', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+      pageAgentMock.state.panelShow.mockImplementationOnce(() => {
+        throw new Error('panel show failed');
+      });
+
+      await expect(agent.show()).resolves.toBe(false);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(1);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(false);
+      expect(console.warn).toHaveBeenCalled();
+
+      await expect(agent.show()).resolves.toBe(true);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(2);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(2);
+      expect(agent.isActive()).toBe(true);
+    });
+
+    it('已激活实例再次 show 时面板显示抛错：释放实例并返回 false，下次 show 重新初始化', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+      await expect(agent.show()).resolves.toBe(true);
+
+      pageAgentMock.state.panelShow.mockImplementationOnce(() => {
+        throw new Error('panel show again failed');
+      });
+      await expect(agent.show()).resolves.toBe(false);
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(false);
+
+      await expect(agent.show()).resolves.toBe(true);
+      expect(pageAgentMock.state.ctorCalls).toHaveLength(2);
+      expect(pageAgentMock.state.panelShow).toHaveBeenCalledTimes(3);
+      expect(agent.isActive()).toBe(true);
+    });
+
+    it('close 释放异常被隔离：stop/dispose 抛错不向上抛出，面板仍被销毁且状态清空', async () => {
+      stubEnv(enabledEnv);
+      const agent = usePageAgent();
+      await expect(agent.show()).resolves.toBe(true);
+
+      pageAgentMock.state.stop.mockImplementationOnce(() => {
+        throw new Error('stop failed');
+      });
+      pageAgentMock.state.dispose.mockImplementationOnce(() => {
+        throw new Error('dispose failed');
+      });
+
+      expect(() => agent.close()).not.toThrow();
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
+      expect(agent.isActive()).toBe(false);
+      expect(console.warn).toHaveBeenCalled();
+
+      expect(() => agent.close()).not.toThrow();
+      expect(pageAgentMock.state.stop).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.dispose).toHaveBeenCalledTimes(1);
+      expect(pageAgentMock.state.panelDispose).toHaveBeenCalledTimes(1);
     });
 
     it('未配置 API Key 时不传 apiKey，模型回退默认值', async () => {
@@ -210,6 +351,26 @@ describe('Page Agent 开关解析与隔离（G07 / Issue #25）', () => {
         baseURL: 'https://agent.example.test/api',
       });
       expect(pageAgentMock.state.ctorCalls[0]).not.toHaveProperty('apiKey');
+    });
+
+    it('releasePageAgent：空实例与缺失 stop/dispose 的轻量对象均安全销毁，不抛错', () => {
+      expect(() => releasePageAgent(null)).not.toThrow();
+      expect(() => releasePageAgent({})).not.toThrow();
+
+      const panelDispose = vi.fn();
+      expect(() => releasePageAgent({ panel: { dispose: panelDispose } })).not.toThrow();
+      expect(panelDispose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('MainLayout 卸载清理契约', () => {
+    it('MainLayout 在 onBeforeUnmount 中调用 agent.close()（close 已覆盖取消在途初始化与 stop/dispose）', () => {
+      // 单测环境无 DOM/test-utils，这里做源码契约断言，行为由上面的 usePageAgent 用例覆盖
+      const layoutSource = readFileSync(
+        fileURLToPath(new URL('../../../layouts/MainLayout.vue', import.meta.url)),
+        'utf8',
+      );
+      expect(layoutSource).toMatch(/onBeforeUnmount\([\s\S]{0,120}?agent\.close\(\)/);
     });
   });
 });

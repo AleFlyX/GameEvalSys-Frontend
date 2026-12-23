@@ -24,6 +24,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
 import { resolvePageAgentConfig } from '@/domain/pageAgent/config';
+import { releasePageAgent } from '@/domain/pageAgent/lifecycle';
 
 defineOptions({
   name: 'AgentTest',
@@ -33,33 +34,76 @@ const config = resolvePageAgentConfig();
 const command = ref('');
 const errorMessage = ref('');
 let agent = null;
+let initPromise = null;
+let generation = 0;
 let unmounted = false;
 
+const isStale = (token) => unmounted || token !== generation;
+
+// 并发调用（onMounted 自动初始化 + 用户点击）共享同一初始化 Promise；
+// 卸载/取消后通过代际标记忽略迟到的初始化结果，并释放已创建实例
 const createAgent = async () => {
-  if (!config.enabled || agent) return;
+  if (!config.enabled || agent) return agent;
   // 构建期关闭时让打包器可裁剪 page-agent 动态 chunk
-  if (import.meta.env.VITE_ENABLE_PAGE_AGENT !== 'true') return;
-  try {
-    // 仅在开关开启且端点配置合法时动态加载，默认关闭不加载 page-agent
-    const { PageAgent } = await import('page-agent');
-    if (unmounted) return;
-    agent = new PageAgent({
-      model: config.model,
-      baseURL: config.baseURL,
-      ...(config.apiKey ? { apiKey: config.apiKey } : {}),
-    });
-    agent.panel?.show?.();
-  } catch (error) {
-    agent = null;
-    errorMessage.value = 'Page Agent 初始化失败，已隔离，不影响其他页面。';
-    console.warn('[page-agent] 测试页初始化失败（已隔离）', error);
-  }
+  if (import.meta.env.VITE_ENABLE_PAGE_AGENT !== 'true') return null;
+  if (initPromise) return initPromise;
+
+  const token = ++generation;
+  let promise;
+  promise = (async () => {
+    try {
+      // 仅在开关开启且端点配置合法时动态加载，默认关闭不加载 page-agent
+      const { PageAgent } = await import('page-agent');
+      // 动态 import 期间页面可能已卸载/取消：直接放弃，不构造不显示
+      if (isStale(token)) return null;
+      const nextAgent = new PageAgent({
+        model: config.model,
+        baseURL: config.baseURL,
+        ...(config.apiKey ? { apiKey: config.apiKey } : {}),
+      });
+      if (isStale(token)) {
+        releasePageAgent(nextAgent);
+        return null;
+      }
+      try {
+        nextAgent.panel?.show?.();
+      } catch (error) {
+        // 面板显示失败：释放已创建实例，避免残留 DOM/监听
+        releasePageAgent(nextAgent);
+        throw error;
+      }
+      if (isStale(token)) {
+        releasePageAgent(nextAgent);
+        return null;
+      }
+      agent = nextAgent;
+      return agent;
+    } catch (error) {
+      errorMessage.value = 'Page Agent 初始化失败，已隔离，不影响其他页面。';
+      console.warn('[page-agent] 测试页初始化失败（已隔离）', error);
+      return null;
+    } finally {
+      // 仅清理自己创建的 Promise，避免旧初始化覆盖卸载后/新一轮的初始化
+      if (initPromise === promise) initPromise = null;
+    }
+  })();
+  initPromise = promise;
+  return promise;
 };
 
 const showPanel = async () => {
   errorMessage.value = '';
   if (agent) {
-    agent.panel?.show?.();
+    try {
+      agent.panel?.show?.();
+    } catch (error) {
+      // 面板显示失败时释放实例，避免半初始化状态残留
+      const current = agent;
+      agent = null;
+      releasePageAgent(current);
+      errorMessage.value = 'Page Agent 面板显示失败，已隔离，不影响其他页面。';
+      console.warn('[page-agent] 测试页面板显示失败（已隔离）', error);
+    }
     return;
   }
   await createAgent();
@@ -82,13 +126,12 @@ onMounted(async () => {
 
 onUnmounted(() => {
   unmounted = true;
+  // 递增代际使在途初始化失效，并清空 Promise 引用
+  generation += 1;
+  initPromise = null;
   const current = agent;
   agent = null;
-  try {
-    current?.panel?.dispose?.();
-  } catch (error) {
-    console.warn('[page-agent] 测试页面板销毁失败（已隔离）', error);
-  }
+  releasePageAgent(current);
 });
 </script>
 

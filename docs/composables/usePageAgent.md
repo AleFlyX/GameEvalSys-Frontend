@@ -36,7 +36,7 @@ npm install page-agent
 1. Composable 封装
 
 - 文件：`src/composables/usePageAgent.js`
-- 能力：按 env 开关懒加载并创建 `PageAgent` 实例，展示/销毁面板；默认关闭时 `show()` 返回 `false`，不加载 `page-agent`；异常只告警不阻断主应用
+- 能力：按 env 开关懒加载并创建 `PageAgent` 实例，展示面板，并在关闭时取消在途初始化、调用 `stop()`/`dispose()` 与 `panel.dispose()` 释放任务/实例/面板；默认关闭时 `show()` 返回 `false`，不加载 `page-agent`；异常只告警不阻断主应用
 
 2. 布局层接入
 
@@ -99,7 +99,7 @@ export const usePageAgent = () => {
 说明：
 
 - 当前项目已移除硬编码地址，端点/密钥/模型全部来自 `VITE_PAGE_AGENT_*` 环境变量；默认关闭，仅受控环境显式开启
-- 当前项目的 `show()` 为异步懒加载并捕获异常；`close` 中增加空值判断和实例清理，避免重复关闭时报错
+- 当前项目的 `show()` 为异步懒加载并捕获异常，并发调用共享同一次初始化，`panel.show()` 抛错会清理已创建实例；`close()` 会取消在途初始化并走 `stop()`/`dispose()`/`panel.dispose()` 清理，重复关闭安全
 
 ### 步骤 3：配置环境变量
 

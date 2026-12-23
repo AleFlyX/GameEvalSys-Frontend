@@ -49,7 +49,7 @@ const handleShowAgent = async (event) => {
     agent.close();
   }
 };
-// 离开主布局时销毁 Page Agent 面板，避免残留 DOM/监听影响后续页面
+// 离开主布局时中止 Page Agent 任务并释放实例/面板（含取消在途初始化），避免残留 DOM/监听影响后续页面
 onBeforeUnmount(() => {
   agent.close();
 });
