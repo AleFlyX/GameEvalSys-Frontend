@@ -81,3 +81,32 @@ export const exportProjectAbnormalScores = (projectId) => {
     responseType: 'blob'
   })
 }
+
+const reportConfig = (signal) => ({ signal, handleErrorLocally: true });
+const reportsPath = (projectId) => `/projects/${projectId}/ai-reports`;
+const reportPath = (projectId, reportId) => `${reportsPath(projectId)}/${reportId}`;
+
+export const listAiReports = (projectId, page, size, signal) =>
+  service.get(reportsPath(projectId), { ...reportConfig(signal), params: { page, size } });
+
+export const getAiReport = (projectId, reportId, signal) =>
+  service.get(reportPath(projectId, reportId), { ...reportConfig(signal), params: {} });
+
+export const createAiReport = (projectId, key, signal) =>
+  service.post(reportsPath(projectId), undefined, {
+    ...reportConfig(signal),
+    headers: { "Idempotency-Key": key },
+  });
+
+export const retryAiReport = (projectId, reportId, key, signal) =>
+  service.post(`${reportPath(projectId, reportId)}/retry`, undefined, {
+    ...reportConfig(signal),
+    headers: { "Idempotency-Key": key },
+  });
+
+export const exportAiReport = (projectId, reportId, format, signal) =>
+  service.get(`${reportPath(projectId, reportId)}/export`, {
+    ...reportConfig(signal),
+    params: { format },
+    responseType: "blob",
+  });

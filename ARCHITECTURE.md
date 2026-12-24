@@ -364,6 +364,11 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 - `ScoringStdOperation.vue` 在新建窗读取 `GET /ai/capabilities`，只有 `rubricDraft: true` 才显示草稿面板。面板分别管理当前草稿、待接受的调整和已填入的表单。点击填入覆盖手工输入前需要确认，点击原有「确认」才会保存标准。关闭、切换模式或会话使旧窗口的结果失效。
 - `ScoringApi` 通过统一客户端调用两个草稿接口。每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。草稿请求超时 35 秒，面板显示安全错误提示。停止等待会中止浏览器请求，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。
 
+**项目统计报告**
+
+- 统计详情由 `AiReportDrawer.vue` 读取 `statisticsReport` 能力，仅向管理员展示。关闭抽屉停止轮询，切换项目或会话时清空旧数据。能力发现失败时原统计和导出仍独立可用。
+- `useAiReport.js` 使用字符串项目和报告 ID，受理后每 3 秒串行读取一次详情，最多 30 次。超时可手动刷新，生成失败只允许显式重试。下载先校验文件标识，JSON 错误不保存为文件。
+
 **`projectStore`（`src/stores/modules/projectStore.js`）**
 
 - L1：`projectDataCache`（`projectId -> { data, fetchedAt, expiredAt }`），`projectRequestMap` 去重；L2 key：`game-evaluate:project-cache:v1:<namespace>:project-details`（namespace 解析/隔离规则同 `scoreStore`；不再在模块顶层 `useUserStore()`，避免无 Pinia 上下文与循环依赖）。
