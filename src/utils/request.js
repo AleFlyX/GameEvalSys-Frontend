@@ -124,6 +124,17 @@ export function setRouter(r) {
  *      （epoch/sid 未变但发起刷新时的 token 已变化），则转为 SESSION_SUPERSEDED 丢弃，不清理、不提示，
  *      避免误伤另一标签已登录或刚轮换 token 的会话。
  * 3. /auth/me 的失败由 userStore 的 profile 状态机处理：401 清会话；业务/网络错误保留 token 并标记 failed。
+ * 4. 非 401 错误与业务错误的发起身份校验（Issue #44）：
+ *    - 请求拦截器在发起请求时记录 `_authToken`/`_authSid`/`_sessionEpoch`；响应拦截器在 HTTP 非 401 错误
+ *      （400/403/404/500 及 default 其他状态码）、网络错误与 HTTP 200 业务 `code !== 200` 分支比对当前会话：
+ *      判定与 401 路径的会话变更判定对齐（`sidChanged || (epochChanged && !tokenChanged)`）：
+ *      退出/切换账号/多标签切换（sid 变化，或 epoch 变化且发起时 token 未变）即视为旧身份请求，
+ *      跳过通用 `message.error`，避免把过期请求的错误提示给当前用户；
+ *      同会话跨标签 token 轮换时 storage 同步可能递增 epoch，但 sid 未变且发起时 token 已变化，
+ *      不属于旧身份，仍保持同身份提示。
+ *    - 旧身份请求仍保留脱敏错误日志、requestId 与既有 reject 载荷（传输错误 reject 原 error，业务错误 reject 原 res），
+ *      由页面层既有发起身份校验静默；缺少 `_sessionEpoch` 的 config 不参与旧身份判断，保持原提示行为，避免误判。
+ *    - 同身份请求的提示文案、requestId 附加、日志与错误契约完全不变。
  */
 
 function jumpToLogin() {
@@ -385,6 +396,27 @@ async function handleUnauthorizedError(error) {
   return service(originalRequest);
 }
 
+/**
+ * 判断请求发起时的会话身份是否已变化（旧身份请求）
+ * - 请求拦截器在发起请求时记录 `_authToken`、`_authSid` 与 `_sessionEpoch`
+ * - `_sessionEpoch` 缺失（未经过请求拦截器记录的 config）时不做旧身份判断，避免误抑制同身份错误提示
+ * - 与 401 路径 `handleUnauthorizedError` 的会话变更判定对齐：
+ *   `sidChanged || (epochChanged && !tokenChanged)`；
+ *   同会话跨标签 token 轮换会使 `syncSessionFromStorage` 递增 epoch，但 sid 未变且发起时 token 已变化，
+ *   不属于旧身份（token 轮换不算切换账号）；退出/切换账号（sid 变化，或 epoch 变化且 token 未变）才视为旧身份
+ * @param {Object|undefined} config 发起请求的 axios config
+ * @returns {boolean}
+ */
+function isRequestIdentityStale(config) {
+  if (!config || config._sessionEpoch === undefined) return false;
+  const sentToken = config._authToken || extractBearerToken(config.headers);
+  const currentToken = readToken();
+  const epochChanged = config._sessionEpoch !== getSessionEpoch();
+  const sidChanged = config._authSid !== undefined && readSid() !== config._authSid;
+  const tokenChanged = !!currentToken && currentToken !== (sentToken || "");
+  return sidChanged || (epochChanged && !tokenChanged);
+}
+
 // 刷新实例也携带 X-Request-Id（/auth/refresh 是独立 HTTP 请求，拥有自己的请求 ID）
 refreshClient.interceptors.request.use(
   (config) => {
@@ -456,7 +488,10 @@ service.interceptors.response.use(
       );
       attachRequestId(res, requestId);
       // 保持既有错误契约：登录/业务错误 toast 文案不变（requestId 记录在控制台日志与 res.requestId）
-      message.error(res?.message || "请求失败");
+      // 旧身份请求晚到的业务错误：跳过通用提示，仍 reject 原 res 并保留日志/requestId，由页面层身份校验静默
+      if (!isRequestIdentityStale(response.config)) {
+        message.error(res?.message || "请求失败");
+      }
       return Promise.reject(res);
     }
   },
@@ -476,25 +511,29 @@ service.interceptors.response.use(
     if (status === 401) {
       return handleUnauthorizedError(error);
     }
-    switch (status) {
-      case 403:
-        message.error(appendRequestId(backendMessage || "没有权限执行该操作", requestId));
-        break;
-      case 404:
-        message.error(appendRequestId(backendMessage || "请求的资源不存在", requestId));
-        break;
-      case 400:
-        message.error(appendRequestId(backendMessage || "参数错误", requestId));
-        break;
-      case 500:
-        message.error(
-          appendRequestId(backendMessage || "服务器内部错误，请稍后重试", requestId),
-        );
-        break;
-      default:
-        message.error(
-          appendRequestId(backendMessage || error.message || "请求出错，请稍后重试", requestId),
-        );
+    // 旧身份请求晚到的非 401 错误（HTTP 错误/网络错误）：跳过通用提示，仍保留脱敏日志、
+    // requestId 与原 error reject，由页面层既有发起身份校验静默；同身份保持既有提示
+    if (!isRequestIdentityStale(error?.config)) {
+      switch (status) {
+        case 403:
+          message.error(appendRequestId(backendMessage || "没有权限执行该操作", requestId));
+          break;
+        case 404:
+          message.error(appendRequestId(backendMessage || "请求的资源不存在", requestId));
+          break;
+        case 400:
+          message.error(appendRequestId(backendMessage || "参数错误", requestId));
+          break;
+        case 500:
+          message.error(
+            appendRequestId(backendMessage || "服务器内部错误，请稍后重试", requestId),
+          );
+          break;
+        default:
+          message.error(
+            appendRequestId(backendMessage || error.message || "请求出错，请稍后重试", requestId),
+          );
+      }
     }
     return Promise.reject(error);
   },

@@ -29,7 +29,7 @@ Access-Control-Expose-Headers: ..., X-Request-Id
 - **同一逻辑请求的重试沿用同一 ID**：401 刷新成功后重放原请求、同会话 token 已被其他请求轮换后的重试，均复用原 `config._requestId`，不重新生成。
 - **`/auth/refresh` 是独立 HTTP 请求**：由 `refreshClient` 的请求拦截器生成自己的 `X-Request-Id`；刷新失败日志会记录该刷新请求的 requestId，原 401 请求日志记录原请求的 requestId。
 - **不覆盖业务成功返回结构**：成功响应仍返回 `response.data`（业务 `res`）；`requestId` 以非枚举属性附加在返回对象上（`res.requestId`，不参与 `Object.keys`/`toEqual`/序列化），`response.requestId` 也可用。
-- 业务错误（HTTP 200 + `code !== 200`）保持既有 reject 载荷不变，`requestId` 以非枚举属性附加在 reject 对象上（`error.requestId`），不改变既有 `message.error` 文案。
+- 业务错误（HTTP 200 + `code !== 200`）保持既有 reject 载荷不变，`requestId` 以非枚举属性附加在 reject 对象上（`error.requestId`），不改变既有 `message.error` 文案；旧身份请求（发起后 sid 变化，或 epoch 变化且发起时 token 未变）跳过通用 `message.error`，仍保留日志与 reject 载荷。
 
 ## 3. 错误日志与提示
 
@@ -52,12 +52,16 @@ Access-Control-Expose-Headers: ..., X-Request-Id
 
 | 场景 | 提示文案 | requestId 位置 |
 | --- | --- | --- |
-| HTTP 400/403/404/500/网络错误 | 后端 `message` 或默认文案 + `（请求 ID: <id>）` | 提示内、控制台日志、`error.requestId` |
+| HTTP 非 401 错误（`403`/`404`/`400`/`500` 及 `default` 其他状态码）/网络错误 | 后端 `message` 或默认文案 + `（请求 ID: <id>）` | 提示内、控制台日志、`error.requestId` |
 | 业务错误（HTTP 200 + `code !== 200`） | 保持既有后端 `message`（如“业务失败”）不变 | 控制台日志、`error.requestId`（不改变既有 toast 契约） |
 | 登录 401 | 保持既有“用户名或密码错误”等文案 | 控制台日志、`error.requestId` |
 | 401 重登提示 | 保持既有“登录已失效，请重新登录”/“登录状态已过期，请重新登录” | 控制台日志、`error.requestId`；刷新失败日志含刷新请求 requestId |
 | 退出/切换后晚到的 401/刷新 | 不提示（`SESSION_SUPERSEDED`） | 错误对象保留 `requestId`，不写回旧会话 |
+| 退出/切换后晚到的 HTTP 非 401 错误（`400/403/404/500` 及 `default` 其他状态码）或网络错误（旧身份） | 不提示（拦截器跳过通用 `message.error`，仍 reject 原错误） | 控制台日志、`error.requestId` |
+| 退出/切换后晚到的业务错误（旧身份） | 不提示（拦截器跳过通用 `message.error`，仍 reject 原业务 `res`） | 控制台日志、`res.requestId`（非枚举，不改变既有载荷） |
 
+> 旧身份判定与 401 路径一致：`sid 变化 || (epoch 变化 && 发起时 token 未变)`。同会话跨标签 token 轮换时，storage 同步可能使 `sessionEpoch` 递增，但 sid 未变且发起时 token 已变化，不属于旧身份，仍按同身份提示。
+>
 > 说明：为保持 F03 既有错误契约与 397 个既有测试的精确文案断言，登录/业务错误/重登弹窗的 toast 文案未追加请求 ID；这些路径的 requestId 记录在控制台日志与 error 对象上。HTTP 传输错误与网络错误的 toast 直接包含请求 ID。
 
 ## 4. 排查流程
@@ -77,4 +81,4 @@ Access-Control-Expose-Headers: ..., X-Request-Id
 ## 6. 测试
 
 - `src/domain/__tests__/observability/requestId.test.js`：ID 生成/校验/边界、header 大小写兼容（普通对象/AxiosHeaders）、沿用合法值/替换非法值、请求头携带、响应头读取与回退、500/403/网络错误 toast 与日志含 requestId、业务错误/登录 401 既有契约保持、敏感信息不泄露、401 刷新重试沿用同一 ID 且刷新请求独立 ID、刷新失败日志与重登提示。
-- 既有回归：`src/domain/__tests__/auth/requestRefresh.test.js`（401 单飞刷新、并发、退出竞态、`SESSION_SUPERSEDED`、业务错误契约）。
+- 既有回归：`src/domain/__tests__/auth/requestRefresh.test.js`（401 单飞刷新、并发、退出竞态、`SESSION_SUPERSEDED`、业务错误契约；含 Issue #44 旧身份 HTTP 400/403/404/500、网络错误与业务错误跳过通用提示、退出/sid-only 边界、同身份提示、缺少 `_sessionEpoch` 不误判，以及同会话跨标签 token 轮换（storage 事件使 epoch 递增、sid 不变）后 HTTP 500/业务错误仍提示的回归）。
