@@ -2,16 +2,78 @@ const DEFAULT_CATEGORY_NAME = '默认分类';
 
 const normalizeText = (text) => (typeof text === 'string' ? text.trim() : '');
 
-/**
- * 参数归一化工具函数
- * 打分标准数据结构映射工具函数
- * @param {number} rawId
- * @returns {number|null}
- */
-const normalizePositiveId = (rawId) => {
-  const normalized = Number(rawId);
-  return Number.isInteger(normalized) && normalized > 0 ? normalized : null;
+// Legacy responses can still contain safe numeric IDs. Keep decimal strings exact.
+export const normalizeScoringId = (rawId) => {
+  if (typeof rawId === 'string' && /^[1-9]\d*$/.test(rawId)) return rawId;
+  return Number.isSafeInteger(rawId) && rawId > 0 ? String(rawId) : null;
 };
+
+const copyRubricLevels = (levels) => Array.isArray(levels)
+  ? levels.map((level) => ({
+    label: level?.label,
+    minScore: level?.minScore,
+    maxScore: level?.maxScore,
+    description: level?.description,
+  }))
+  : levels;
+
+export const isIndicatorScoreRangeValid = ({ minScore, maxScore }) =>
+  Number.isSafeInteger(minScore) && Number.isSafeInteger(maxScore) && minScore < maxScore;
+
+export const countRubricCharacters = (value) => Array.from(value).length;
+
+const hasTextLength = (value, min, max) => {
+  if (typeof value !== 'string') return false;
+  const length = countRubricCharacters(value.trim());
+  return length >= min && length <= max;
+};
+
+export const isRubricText = (value, min, max) =>
+  hasTextLength(value, min, max) && !/[<>]/.test(value);
+
+const isManualLevelText = (value, max) => hasTextLength(value, 1, max) && !/<\s*(?:\/?[a-zA-Z]|[!?])[^>]*>/.test(value);
+
+export const getRubricRangeError = ({ minScore, maxScore, rubricLevels: levels }) => {
+  if (levels == null || (Array.isArray(levels) && levels.length === 0)) return '';
+  if (!Array.isArray(levels) || levels.length < 2 || levels.length > 5) return '分档需要 2 至 5 档';
+  for (const [index, level] of levels.entries()) {
+    if (!Number.isSafeInteger(level?.minScore) || !Number.isSafeInteger(level?.maxScore) ||
+        level.minScore > level.maxScore) {
+      return `第 ${index + 1} 档分值须为整数，且下限不能大于上限`;
+    }
+    if (index > 0 && level.minScore !== levels[index - 1].maxScore + 1) {
+      return `第 ${index + 1} 档须与上一档按整数连续衔接`;
+    }
+  }
+  if (levels[0].minScore !== minScore || levels.at(-1).maxScore !== maxScore) {
+    return '分档须覆盖指标的最小分和最大分';
+  }
+  return '';
+};
+
+export const getRubricLevelsError = (indicator) => {
+  const rangeError = getRubricRangeError(indicator);
+  if (rangeError) return rangeError;
+  for (const [index, level] of (indicator.rubricLevels ?? []).entries()) {
+    if (!isManualLevelText(level.label, 30)) return `第 ${index + 1} 档名称须为 1 至 30 字的纯文本`;
+    if (!isManualLevelText(level.description, 200)) return `第 ${index + 1} 档说明须为 1 至 200 字的纯文本`;
+  }
+  return '';
+};
+
+export const getRubricInterval = (levels, index) => {
+  const level = levels[index];
+  const closed = index === levels.length - 1;
+  return { lower: level.minScore, upper: closed ? level.maxScore : level.maxScore + 1, closed };
+};
+
+export const formatRubricInterval = (levels, index) => {
+  const { lower, upper, closed } = getRubricInterval(levels, index);
+  return `${lower} ≤ 分数 ${closed ? '≤' : '<'} ${upper}`;
+};
+
+export const getStandardTotal = ({ categories }) => categories.reduce((total, category) =>
+  category.indicators.reduce((subtotal, indicator) => subtotal + (indicator.maxScore ?? 0), total), 0);
 
 /**
  * 标准化指标数据结构
@@ -28,7 +90,7 @@ const normalizeIndicatorItem = (indicator = {}, options = {}) => {
     categoryDescription = '',
     fallbackDescription = '',
   } = options;
-  const normalizedId = normalizePositiveId(indicator?.id);
+  const normalizedId = normalizeScoringId(indicator?.id);
   const indicatorDescription = normalizeText(indicator?.description);
   const normalized = {
     ...(normalizedId ? { id: normalizedId } : {}),
@@ -36,10 +98,11 @@ const normalizeIndicatorItem = (indicator = {}, options = {}) => {
     description: indicatorDescription || normalizeText(fallbackDescription),
     minScore: Number(indicator?.minScore ?? 0),
     maxScore: Number(indicator?.maxScore ?? 0),
+    ...(indicator?.rubricLevels !== undefined ? { rubricLevels: copyRubricLevels(indicator.rubricLevels) } : {}),
   };
 
   if (includeCategoryMeta) {
-    const normalizedCategoryId = normalizePositiveId(indicator?.categoryId) || normalizePositiveId(categoryId);
+    const normalizedCategoryId = normalizeScoringId(indicator?.categoryId) || normalizeScoringId(categoryId);
     if (normalizedCategoryId) {
       normalized.categoryId = normalizedCategoryId;
     }
@@ -61,7 +124,7 @@ const normalizeIndicatorItem = (indicator = {}, options = {}) => {
  * @returns {Object}
  */
 const normalizeCategoryItem = (category = {}) => {
-  const normalizedId = normalizePositiveId(category?.id);
+  const normalizedId = normalizeScoringId(category?.id);
   const categoryName = category?.name || DEFAULT_CATEGORY_NAME;
   const indicators = Array.isArray(category?.indicators)
     ? category.indicators.map((indicator) => normalizeIndicatorItem(indicator))
@@ -118,7 +181,7 @@ export const getIndicatorsFromStandard = (standardDetail = {}) => {
     const legacyDescription = normalizeText(item?.description);
     if (!legacyDescription) return;
 
-    const normalizedId = normalizePositiveId(item?.id);
+    const normalizedId = normalizeScoringId(item?.id);
     if (normalizedId) {
       legacyDescriptionById.set(normalizedId, legacyDescription);
     }
@@ -137,7 +200,7 @@ export const getIndicatorsFromStandard = (standardDetail = {}) => {
       const indicators = Array.isArray(category?.indicators) ? category.indicators : [];
 
       return indicators.map((indicator) => {
-        const normalizedIndicatorId = normalizePositiveId(indicator?.id);
+        const normalizedIndicatorId = normalizeScoringId(indicator?.id);
         const normalizedIndicatorName = normalizeText(indicator?.name);
 
         const fallbackDescription =

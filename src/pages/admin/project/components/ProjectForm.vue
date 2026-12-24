@@ -24,12 +24,12 @@
       </el-form-item>
 
       <el-form-item label="打分标准" prop="standardId" @click="showInfo($refs)" ref="scoringStdRef">
-        <el-select ref="scoringStdSelectRef" v-model="formData.standardId" filterable placeholder="选择打分标准"
+        <el-select ref="scoringStdSelectRef" v-model="selectedStandardId" filterable placeholder="选择打分标准"
           :disabled="editMode" :clearable="!editMode" :loading="loadingScoringStd" remote
           :remote-method="getScoringStdList" debounce="300" remote-show-suffix :prefix-icon="Search"
           popper-class="scoring-std-select-popper" @popup-scroll="handleScoringStdPopupScroll"
           @visible-change="handleScoringStdVisibleChange">
-          <el-option v-for="item in scoringStdList" :key="item.id" :value="item.id" :label="item.name"></el-option>
+          <el-option v-for="item in scoringStdList" :key="normalizeScoringId(item.id)" :value="normalizeScoringId(item.id)" :label="item.name"></el-option>
         </el-select>
       </el-form-item>
 
@@ -119,12 +119,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
 import { Search } from '@element-plus/icons-vue';
 
 // import BaseForm from '@/components/common/form/BaseForm.vue';
 
 import { ScoringApi } from '@/api/scoring';
+import { normalizeScoringId } from '@/utils/scoringStandard';
 import { reviewerGroupApi } from '@/api/reviewer-group';
 import { projectFormRules } from '../config/form-rules/projectForm';
 import { useMessage } from '@/composables/useMessage';
@@ -179,6 +180,10 @@ const showInfo = (ref) => {//ref比对
 const baseFormRef = ref(null)
 
 const formData = ref(props.data)
+const selectedStandardId = computed({
+  get: () => normalizeScoringId(formData.value.standardId) ?? '',
+  set: (id) => { formData.value.standardId = normalizeScoringId(id) ?? ''; },
+});
 const groupSelectionVisible = ref(false)
 const selectedGroupDetails = ref([])
 
@@ -246,12 +251,12 @@ const syncDateTimeFields = () => {
 const scoringStdList = ref([]);
 const scoringStdQuery = ref({ keyword: '', page: 1, hasMore: true })
 const initProjectFormData = async () => {
-  if (!props.data.standardId) {
+  if (!selectedStandardId.value) {
     console.log('初始化失败', props.data)
     return;
   }
   try {
-    const response = await ScoringApi.getScoringStandardsDetails(props.data.standardId)
+    const response = await ScoringApi.getScoringStandardsDetails(selectedStandardId.value)
     scoringStdList.value.push(response.data)
     console.log('获取初始化打分标准', response.data)
   } catch (err) {
@@ -335,8 +340,8 @@ const loadMoreScoringStandards = async () => {
     });
     const list = response.data.list || []
     const total = Number(response.data.total || 0)
-    const existingIds = new Set(scoringStdList.value.map(item => item.id))
-    const uniqueList = list.filter(item => !existingIds.has(item.id))
+    const existingIds = new Set(scoringStdList.value.map(item => normalizeScoringId(item.id)))
+    const uniqueList = list.filter(item => !existingIds.has(normalizeScoringId(item.id)))
 
     scoringStdList.value = [...scoringStdList.value, ...uniqueList]
     scoringStdQuery.value.page = nextPage

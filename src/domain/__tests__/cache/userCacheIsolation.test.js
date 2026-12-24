@@ -306,6 +306,27 @@ describe('用户缓存作用域与 store 隔离（G05 / Issue #22）', () => {
   });
 
   describe('TTL、失败不缓存与重试', () => {
+    it('评分标准缓存兼容历史数字键，精准失效相邻的 64 位字符串 ID', () => {
+      loginAs(1);
+      const legacy = { id: 10, name: '旧评分标准' };
+      localStorage.setItem(scoreStdKey('1'), JSON.stringify([[10, {
+        data: legacy, fetchedAt: Date.now(), expiredAt: Date.now() + 3600000,
+      }]]));
+      const scoreStore = useScoreStore();
+      expect(scoreStore.getScoreStdCache('10')).toEqual(legacy);
+
+      const first = { id: '9007199254740992', name: '第一个新评分标准' };
+      const second = { id: '9007199254740993', name: '第二个新评分标准' };
+      scoreStore.setScoreStdCache(first.id, first);
+      scoreStore.setScoreStdCache(second.id, second);
+      expect(scoreStore.getScoreStdCache(first.id)).toEqual(first);
+      expect(scoreStore.getScoreStdCache(second.id)).toEqual(second);
+      scoreStore.clearScoreStdCache(second.id);
+      expect(scoreStore.getScoreStdCache(first.id)).toEqual(first);
+      expect(scoreStore.getScoreStdCache(second.id)).toBeNull();
+      expect(JSON.parse(localStorage.getItem(scoreStdKey('1'))).map(([id]) => id)).toEqual(['10', first.id]);
+    });
+
     it('主动失效：按 key 清理并回写 L2；按项目清理评分记录；全量清理后 L2 key 移除', () => {
       loginAs(1);
       const scoreStore = useScoreStore();

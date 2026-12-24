@@ -1,4 +1,22 @@
 import service from "@/utils/request";
+import { generateRequestId } from "@/utils/requestId";
+
+const rubricDraftPath = "/ai/scoring-standards/drafts";
+const draftRequestConfig = (idempotencyKey, signal) => ({
+  timeout: 35000,
+  headers: { "Idempotency-Key": idempotencyKey },
+  signal,
+  handleErrorLocally: true,
+});
+
+export const getAiCapabilities = (signal) =>
+  service.get("/ai/capabilities", { params: {}, signal, handleErrorLocally: true });
+
+export const generateRubricDraft = (params, idempotencyKey = generateRequestId(), signal) =>
+  service.post(rubricDraftPath, params, draftRequestConfig(idempotencyKey, signal));
+
+export const reviseRubricDraft = (params, idempotencyKey = generateRequestId(), signal) =>
+  service.post(`${rubricDraftPath}/revise`, params, draftRequestConfig(idempotencyKey, signal));
 /**
  * 打分模块 API 集合
  * 所有接口路径均基于 /api/v1 基础路径
@@ -32,15 +50,15 @@ export const createScoringStandards = (params) => {
 
 /**
  * @description admin 编辑打分标准
- * @param {number} standardId 打分标准ID
+ * @param {string} standardId 打分标准ID
  * @param {Object} params
  * @param {string} params.name -打分标准名
  * @param {Array} params.categories -分类列表
- * @param {number} [params.categories[].id] -分类ID
+ * @param {string} [params.categories[].id] -分类ID
  * @param {string} params.categories[].name -分类名称
  * @param {string} [params.categories[].description] -分类描述
  * @param {Array} params.categories[].indicators -分类下指标列表
- * @param {number} [params.categories[].indicators[].id] -指标ID
+ * @param {string} [params.categories[].indicators[].id] -指标ID
  * @param {string} params.categories[].indicators[].name -指标名
  * @param {string} [params.categories[].indicators[].description] -指标描述
  * @param {number} params.categories[].indicators[].minScore -指标最小分值
@@ -114,6 +132,9 @@ export const getScoringOverview = () => {
 };
 
 export const ScoringApi = {
+  getAiCapabilities,
+  generateRubricDraft,
+  reviseRubricDraft,
   getScoringStandardsDetails,
   createScoringStandards,
   updateScoringStandards,

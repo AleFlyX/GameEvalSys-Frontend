@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { onScopeDispose } from "vue";
 import { ScoringApi } from "@/api/scoring";
+import { normalizeScoringId } from "@/utils/scoringStandard";
 import {
   assertSameCacheIdentity,
   clearUserCacheStorage,
@@ -79,6 +80,13 @@ export const useScoreStore = defineStore("scoreStore", () => {
     currentScoreRecordStorageKey = getScoreRecordStorageKey(nextIdentity);
     if (readStorage) {
       readCacheEntriesFromStorage(currentScoreStdStorageKey, scoreStdsCache, isCacheEntryValid);
+      // L2 entries persisted before string IDs were introduced used numeric keys.
+      for (const [key, entry] of scoreStdsCache) {
+        const normalized = normalizeScoringId(key);
+        if (normalized === key) continue;
+        scoreStdsCache.delete(key);
+        if (normalized && !scoreStdsCache.has(normalized)) scoreStdsCache.set(normalized, entry);
+      }
       readCacheEntriesFromStorage(
         currentScoreRecordStorageKey,
         scoringRecordsCache,
@@ -141,7 +149,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
    */
   function setScoreStdCache(stdId, standardDetail, ttlMs = DEFAULT_SCORE_STANDARD_CACHE_TTL) {
     ensureHydrated();
-    const normalizedStdId = normalizeId(stdId);
+    const normalizedStdId = normalizeScoringId(stdId);
     if (!normalizedStdId) return null;
 
     const effectiveTtlMs = resolveTtlMs(ttlMs, DEFAULT_SCORE_STANDARD_CACHE_TTL);
@@ -159,7 +167,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
 
   function getScoreStdCacheEntry(stdId) {
     ensureHydrated();
-    const normalizedStdId = normalizeId(stdId);
+    const normalizedStdId = normalizeScoringId(stdId);
     if (!normalizedStdId) return null;
     return scoreStdsCache.get(normalizedStdId) || null;
   }
@@ -167,7 +175,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
   function getScoreStdCache(stdId, options = {}) {
     ensureHydrated();
     const { allowExpired = false } = options;
-    const normalizedStdId = normalizeId(stdId);
+    const normalizedStdId = normalizeScoringId(stdId);
     if (!normalizedStdId) return null;
     const cacheEntry = scoreStdsCache.get(normalizedStdId) || null;
     if (!cacheEntry) return null;
@@ -194,7 +202,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
       return;
     }
 
-    const normalizedStdId = normalizeId(stdId);
+    const normalizedStdId = normalizeScoringId(stdId);
     if (!normalizedStdId) return;
     scoreStdsCache.delete(normalizedStdId);
     scoreStdRequestMap.delete(normalizedStdId);
@@ -204,7 +212,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
   async function fetchScoreStandard(stdId, options = {}) {
     ensureHydrated();
     const { forceRefresh = false, ttlMs = DEFAULT_SCORE_STANDARD_CACHE_TTL } = options;
-    const normalizedStdId = normalizeId(stdId);
+    const normalizedStdId = normalizeScoringId(stdId);
     if (!normalizedStdId) return null;
 
     if (!forceRefresh) {

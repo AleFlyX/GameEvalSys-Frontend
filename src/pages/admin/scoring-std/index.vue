@@ -55,7 +55,7 @@
         @current-change="handleCurrentChange" />
     </template>
     <template #modals>
-      <ScoringStdOperation v-model:visible="showOperationDialog" :add-mode="createMode" :initData="detailDialogInitData"
+      <ScoringStdOperation v-model:visible="showOperationDialog" :add-mode="createMode"
         :edit-mode="editMode" :standard-id="selectedStandardId" @refresh="handleRefresh">
       </ScoringStdOperation>
     </template>
@@ -63,7 +63,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue';
+import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 
 import PagePanel from '@/layouts/PagePanel.vue';
@@ -218,12 +218,9 @@ const fetchScoringStandards = async (params = { page: 1, size: 10 }) => {
   }
 };
 
-const detailDialogInitData = ref({});
-
 const resetModalState = () => {
   createMode.value = false;
   editMode.value = false;
-  detailDialogInitData.value = { name: '', categories: [] };
   selectedStandardId.value = null;
 };
 
@@ -237,22 +234,15 @@ const handleAdd = () => {
 // 查看详情
 const handleView = (row) => {
   resetModalState();
-  console.log('VIEWING ', row)
-  detailDialogInitData.value = row;
+  selectedStandardId.value = row.id;
   showOperationDialog.value = true;
-  nextTick(() => {
-    selectedStandardId.value = row.id;
-  });
 };
 
 const handleEdit = (row) => {
   resetModalState();
   editMode.value = true;
-  detailDialogInitData.value = row;
+  selectedStandardId.value = row.id;
   showOperationDialog.value = true;
-  nextTick(() => {
-    selectedStandardId.value = row.id;
-  });
 };
 
 // 删除打分标准
@@ -279,7 +269,6 @@ const handleEdit = (row) => {
 
 // 刷新列表
 const handleRefresh = async () => {
-  detailDialogInitData.value = {}
   setTimeout(async () => {
     await Promise.all([
       fetchScoringStandards({ page: currentPage.value, size: pageSize.value }),

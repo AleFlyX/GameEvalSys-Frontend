@@ -1,5 +1,14 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath, URL } from 'node:url';
+import vue from '@vitejs/plugin-vue';
+
+const vueComponents = vue({ include: /\/scoring-std\/components\/.*\.vue$/ });
+const transformVue = vueComponents.transform.handler;
+// Component tests mount client render functions in a Node custom renderer.
+vueComponents.transform.handler = function (code, id, options) {
+  const renderingOptions = id.includes('/scoring-std/components/') ? { ...options, ssr: false } : options;
+  return transformVue.call(this, code, id, renderingOptions);
+};
 
 export default defineConfig({
   test: {
@@ -13,6 +22,5 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  // 避免加载项目中的 Vite 插件
-  plugins: []
+  plugins: [vueComponents],
 });

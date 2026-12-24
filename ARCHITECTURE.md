@@ -351,11 +351,18 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 **`scoreStore`（`src/stores/modules/scoreStore.js`）**
 
 - L1：`scoreStdsCache`（`stdId -> { data, fetchedAt, expiredAt }`）与 `scoringRecordsCache`（`projectId:groupId -> { data, fetchedAt, expiredAt }`）；`scoreStdRequestMap` 做同 key 请求去重。
+- 评分标准管理和详情缓存以十进制字符串处理标准 ID。加载历史 L2 时会转换仍能精确表示的数字键。
 - L2 key：`game-evaluate:score-cache:v1:<namespace>:score-standards` 与 `...:scoring-records`；`<namespace>` 由 `src/domain/cache/userCacheScope.js` 的 `resolveCacheIdentity()` 从会话快照解析：无 token → `guest`；有 token 且 `userInfo.id` 合法 → `<userId>`；有 token 但 id 未水合 → `pending-user`（仅内存，不落 L2）。
 - TTL：评分标准 `DEFAULT_SCORE_STANDARD_CACHE_TTL = 60 * 60 * 1000`（60 分钟）；评分记录 `DEFAULT_RECORD_CACHE_TTL = 5 * 60 * 1000`（5 分钟）。`ensureHydrated()` 比对内存身份（含 session epoch），不一致时清空内存并从当前 namespace 的 L2 重载；读写时惰性清理过期项；`localStorage` 写入失败仅 `console.warn`。
 - 失败/重试/旧代际：仅业务 `code === 200` 且 `data` 有效时写缓存；失败不写坏缓存，`.finally` 仅清理本次去重条目，重试可恢复；`fetchScoreStandard` 发起时捕获身份（含 epoch），响应晚到若身份已变则抛 `SESSION_SUPERSEDED` 丢弃，禁止回写新用户缓存。
 - 会话清理：store 订阅 session 事件（`subscribeCacheSession`）：`cleared`/`login` 清空内存与全部已登记用户缓存 key；多标签外部切换按 namespace 清理或仅重载当前用户 L2；不依赖 `userStore`，无循环导入。
 - 关键方法：`setScoreStdCache`、`getScoreStdCache`、`isScoreStdCacheValid`、`clearScoreStdCache`、`fetchScoreStandard(stdId, { forceRefresh, ttlMs })`、`setScoringRecordsCache`、`getScoringRecordsCache`、`clearScoringRecordsCache`。`fetchScoreStandard` 命中缓存直接返回，未命中则调用 `ScoringApi.getScoringStandardsDetails`（`GET /scoring-standards/:id`）并写回 L1/L2。
+
+**评分标准分档与 AI 草稿**
+
+- `scoringStandard.js` 在读写标准时保留指标的 `rubricLevels`。更新已有指标时，缺失或 `null` 保留原分档，`[]` 清空，非空数组整体替换。档位整数端点必须连续覆盖指标。界面显示低档如 `9 ≤ 分数 < 13`、最高档如 `13 ≤ 分数 ≤ 15`，因此 12.99 与 13 属不同档位。表单实时合计指标满分，人工保存允许总分 78 等非百分制标准。
+- `ScoringStdOperation.vue` 在新建窗读取 `GET /ai/capabilities`，只有 `rubricDraft: true` 才显示草稿面板。面板分别管理当前草稿、待接受的调整和已填入的表单。点击填入覆盖手工输入前需要确认，点击原有「确认」才会保存标准。关闭、切换模式或会话使旧窗口的结果失效。
+- `ScoringApi` 通过统一客户端调用两个草稿接口。每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。草稿请求超时 35 秒，面板显示安全错误提示。停止等待会中止浏览器请求，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。
 
 **`projectStore`（`src/stores/modules/projectStore.js`）**
 

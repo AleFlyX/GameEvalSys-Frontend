@@ -67,9 +67,9 @@ function logRequestError(error, context = "") {
   const url = sanitizeRequestUrl(error?.config?.url);
   const status = error?.response?.status ?? null;
   const code = error?.response?.data?.code ?? error?.code ?? null;
-  const message = redactSensitiveText(
-    error?.response?.data?.message || error?.message || "请求失败",
-  );
+  const message = error?.config?.handleErrorLocally
+    ? "请求失败"
+    : redactSensitiveText(error?.response?.data?.message || error?.message || "请求失败");
   console.error(`[request]${context ? ` ${context}` : ""} ${method} ${url} failed`, {
     requestId,
     status,
@@ -489,7 +489,7 @@ service.interceptors.response.use(
       attachRequestId(res, requestId);
       // 保持既有错误契约：登录/业务错误 toast 文案不变（requestId 记录在控制台日志与 res.requestId）
       // 旧身份请求晚到的业务错误：跳过通用提示，仍 reject 原 res 并保留日志/requestId，由页面层身份校验静默
-      if (!isRequestIdentityStale(response.config)) {
+      if (!response.config?.handleErrorLocally && !isRequestIdentityStale(response.config)) {
         message.error(res?.message || "请求失败");
       }
       return Promise.reject(res);
@@ -497,6 +497,7 @@ service.interceptors.response.use(
   },
   async (error) => {
     // 3. HTTP状态码错误处理
+    if (error?.config?.handleErrorLocally && axios.isCancel(error)) return Promise.reject(error);
     const requestId = resolveRequestId(error);
     if (error && typeof error === "object") {
       error.requestId = requestId;
@@ -513,7 +514,7 @@ service.interceptors.response.use(
     }
     // 旧身份请求晚到的非 401 错误（HTTP 错误/网络错误）：跳过通用提示，仍保留脱敏日志、
     // requestId 与原 error reject，由页面层既有发起身份校验静默；同身份保持既有提示
-    if (!isRequestIdentityStale(error?.config)) {
+    if (!error?.config?.handleErrorLocally && !isRequestIdentityStale(error?.config)) {
       switch (status) {
         case 403:
           message.error(appendRequestId(backendMessage || "没有权限执行该操作", requestId));
