@@ -125,9 +125,13 @@ export function setRouter(r) {
  *      避免误伤另一标签已登录或刚轮换 token 的会话。
  * 3. /auth/me 的失败由 userStore 的 profile 状态机处理：401 清会话；业务/网络错误保留 token 并标记 failed。
  * 4. 非 401 错误与业务错误的发起身份校验（Issue #44）：
- *    - 请求拦截器在发起请求时记录 `_authToken`/`_authSid`/`_sessionEpoch`；响应拦截器在 HTTP 400/403/404/500、
- *      网络错误与 HTTP 200 业务 `code !== 200` 分支比对当前会话：epoch 或 sid 已变化（退出/切换账号/多标签切换）
- *      即视为旧身份请求，跳过通用 `message.error`，避免把过期请求的错误提示给当前用户。
+ *    - 请求拦截器在发起请求时记录 `_authToken`/`_authSid`/`_sessionEpoch`；响应拦截器在 HTTP 非 401 错误
+ *      （400/403/404/500 及 default 其他状态码）、网络错误与 HTTP 200 业务 `code !== 200` 分支比对当前会话：
+ *      判定与 401 路径的会话变更判定对齐（`sidChanged || (epochChanged && !tokenChanged)`）：
+ *      退出/切换账号/多标签切换（sid 变化，或 epoch 变化且发起时 token 未变）即视为旧身份请求，
+ *      跳过通用 `message.error`，避免把过期请求的错误提示给当前用户；
+ *      同会话跨标签 token 轮换时 storage 同步可能递增 epoch，但 sid 未变且发起时 token 已变化，
+ *      不属于旧身份，仍保持同身份提示。
  *    - 旧身份请求仍保留脱敏错误日志、requestId 与既有 reject 载荷（传输错误 reject 原 error，业务错误 reject 原 res），
  *      由页面层既有发起身份校验静默；缺少 `_sessionEpoch` 的 config 不参与旧身份判断，保持原提示行为，避免误判。
  *    - 同身份请求的提示文案、requestId 附加、日志与错误契约完全不变。
@@ -394,17 +398,23 @@ async function handleUnauthorizedError(error) {
 
 /**
  * 判断请求发起时的会话身份是否已变化（旧身份请求）
- * - 请求拦截器在发起请求时记录 `_sessionEpoch` 与 `_authSid`
+ * - 请求拦截器在发起请求时记录 `_authToken`、`_authSid` 与 `_sessionEpoch`
  * - `_sessionEpoch` 缺失（未经过请求拦截器记录的 config）时不做旧身份判断，避免误抑制同身份错误提示
- * - epoch 或 sid 任一变化（退出/切换账号/多标签切换）都视为旧身份
+ * - 与 401 路径 `handleUnauthorizedError` 的会话变更判定对齐：
+ *   `sidChanged || (epochChanged && !tokenChanged)`；
+ *   同会话跨标签 token 轮换会使 `syncSessionFromStorage` 递增 epoch，但 sid 未变且发起时 token 已变化，
+ *   不属于旧身份（token 轮换不算切换账号）；退出/切换账号（sid 变化，或 epoch 变化且 token 未变）才视为旧身份
  * @param {Object|undefined} config 发起请求的 axios config
  * @returns {boolean}
  */
 function isRequestIdentityStale(config) {
   if (!config || config._sessionEpoch === undefined) return false;
-  if (config._sessionEpoch !== getSessionEpoch()) return true;
-  if (config._authSid !== undefined && readSid() !== config._authSid) return true;
-  return false;
+  const sentToken = config._authToken || extractBearerToken(config.headers);
+  const currentToken = readToken();
+  const epochChanged = config._sessionEpoch !== getSessionEpoch();
+  const sidChanged = config._authSid !== undefined && readSid() !== config._authSid;
+  const tokenChanged = !!currentToken && currentToken !== (sentToken || "");
+  return sidChanged || (epochChanged && !tokenChanged);
 }
 
 // 刷新实例也携带 X-Request-Id（/auth/refresh 是独立 HTTP 请求，拥有自己的请求 ID）

@@ -108,6 +108,7 @@ import {
   __resetSessionForTests,
   getSessionEpoch,
   handleStorageEvent,
+  invalidateSessionEpoch,
   isSessionSupersededError,
   readSid,
   readToken,
@@ -189,6 +190,13 @@ const simulateOtherTabLogin = ({
 const simulateOtherTabSessionSwitch = () => {
   simulateOtherTabLogout();
   return simulateOtherTabLogin();
+};
+
+/** 模拟另一标签页在同一会话内轮换 token：仅 token 变化，sid/userInfo 不变，并向本标签派发 storage 事件 */
+const simulateOtherTabTokenRotation = ({ token = 'rotated-token' } = {}) => {
+  localStorage.setItem(ACCESS_TOKEN_KEY, token);
+  localStorage.setItem(LEGACY_TOKEN_KEY, token);
+  return handleStorageEvent({ key: ACCESS_TOKEN_KEY, newValue: token });
 };
 
 describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
@@ -1318,5 +1326,129 @@ describe('request.js 按发起身份抑制过期请求的通用错误提示（Is
     expect(h.message.error).toHaveBeenCalledTimes(1);
     expect(h.message.error.mock.calls[0][0]).toContain('服务器异常');
     expect(h.message.error.mock.calls[0][0]).toContain(error.requestId);
+  });
+
+  it('同会话跨标签 token 轮换（storage 事件使 epoch 递增、sid 不变）后旧请求 HTTP 500 晚到：仍按同身份提示并保留 requestId', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      throw httpError(cfg, 500, { code: 500, message: '服务器异常' });
+    };
+
+    const pending = service.get('/same-session-rotated-500');
+    await wait(0);
+    const epochBefore = getSessionEpoch();
+    const event = simulateOtherTabTokenRotation();
+    // 同会话轮换：storage 同步使 epoch 递增、token 更新，但 sid 未变（不是切换账号）
+    expect(event).toMatchObject({ type: 'synced', external: true, tokenChanged: true });
+    expect(getSessionEpoch()).toBe(epochBefore + 1);
+    expect(readSid()).toBe('sid-1');
+    expect(readToken()).toBe('rotated-token');
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    // 同身份（仅 token 轮换）仍提示一次，不被误判为旧身份
+    expect(h.message.error).toHaveBeenCalledTimes(1);
+    expect(h.message.error.mock.calls[0][0]).toBe(
+      `服务器异常（请求 ID: ${sentRequestId}）`,
+    );
+    expect(error.message).toBe('服务器异常');
+    expect(error.response.status).toBe(500);
+    expect(error.requestId).toBe(sentRequestId);
+    expect(error.config._authToken).toBe('old-token');
+    expect(error.config._sessionEpoch).not.toBe(getSessionEpoch());
+    expect(error.config._authSid).toBe('sid-1');
+  });
+
+  it('同会话跨标签 token 轮换（storage 事件使 epoch 递增、sid 不变）后旧请求业务错误晚到：仍提示并保持 reject 契约', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      return { data: { code: 500, message: '业务失败', data: null } };
+    };
+
+    const pending = service.get('/same-session-rotated-business');
+    await wait(0);
+    const epochBefore = getSessionEpoch();
+    const event = simulateOtherTabTokenRotation();
+    expect(event.tokenChanged).toBe(true);
+    expect(getSessionEpoch()).toBe(epochBefore + 1);
+    expect(readSid()).toBe('sid-1');
+    expect(readToken()).toBe('rotated-token');
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).toHaveBeenCalledTimes(1);
+    expect(h.message.error).toHaveBeenCalledWith('业务失败');
+    expect(error).toEqual({ code: 500, message: '业务失败', data: null });
+    expect(error.requestId).toBe(sentRequestId);
+    expect(Object.keys(error)).not.toContain('requestId');
+    // 轮换后的当前会话保留
+    expect(readToken()).toBe('rotated-token');
+    expect(readSid()).toBe('sid-1');
+  });
+
+  it('A 发起请求后退出登录（未再登录）旧请求 HTTP 500 晚到：跳过通用 message.error 并保留 requestId/日志', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      throw httpError(cfg, 500, { code: 500, message: '服务器异常' });
+    };
+
+    const pending = service.get('/after-logout-500');
+    await wait(0);
+    simulateOtherTabLogout();
+    expect(readToken()).toBe('');
+    expect(readSid()).toBe('');
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).not.toHaveBeenCalled();
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(error.message).toBe('服务器异常');
+    expect(error.requestId).toBe(sentRequestId);
+    expect(error.config._authSid).toBe('sid-1');
+    expect(logText(console.error)).toContain(sentRequestId);
+  });
+
+  it('退出开始（epoch 递增但 token 尚未清理）后旧请求 HTTP 500 晚到：仍视为旧身份跳过通用提示', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      throw httpError(cfg, 500, { code: 500, message: '服务器异常' });
+    };
+
+    const pending = service.get('/logout-epoch-500');
+    await wait(0);
+    const epochBefore = getSessionEpoch();
+    // 退出流程开始（如 userStore.logout 的 invalidateSessionEpoch）：epoch 递增，token/sid 尚未清理
+    invalidateSessionEpoch();
+    expect(getSessionEpoch()).toBe(epochBefore + 1);
+    expect(readToken()).toBe('old-token');
+    expect(readSid()).toBe('sid-1');
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).not.toHaveBeenCalled();
+    expect(error.message).toBe('服务器异常');
+    expect(error.requestId).toBe(sentRequestId);
+    expect(error.config._authToken).toBe('old-token');
+    expect(error.config._authSid).toBe('sid-1');
   });
 });
