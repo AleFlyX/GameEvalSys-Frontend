@@ -1,5 +1,5 @@
 <template>
-  <BaseFormModal v-bind="$attrs" @update:visible="$emit('update:visible', $event)" width="60%" height="75%">
+  <BaseFormModal v-bind="$attrs" :visible="visible" @update:visible="handleClose" width="min(880px, 100%)" height="75%">
     <template #title>
       <span>{{ addMode ? '新增打分标准' : editMode ? '编辑打分标准' : '查看打分标准' }}</span>
     </template>
@@ -13,12 +13,14 @@
         </el-icon>
         <p>加载中...</p>
       </div>
-      <ScoringStdForm v-else ref="formRef" :initData="effectiveInitData" :add-mode="addMode"
-        :editable="addMode || editMode" />
+      <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+      <ScoringStdForm v-else-if="context && visible" :key="context.id" ref="formRef" :init-data="standardData"
+        :add-mode="addMode" :editable="addMode || editMode" :ai-enabled="aiEnabled"
+        :submitting="isSubmitting" :is-current="context.isCurrent" @request-draft="handleDraftRequest" />
     </template>
     <template #operations>
-      <MyBtn type="primary" v-if="addMode || editMode" @click="handleConfirm()" class="primary-btn"
-        :disabled="isSubmitting">
+      <MyBtn type="primary" v-if="addMode || editMode" @click="handleConfirm" class="primary-btn"
+        :disabled="isSubmitting || loading || !!detailError">
         确认
       </MyBtn>
       <MyBtn type="default" @click="handleClose()">
@@ -29,18 +31,19 @@
 </template>
 
 <script setup>
-import { ref, watch, computed } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 
 import BaseFormModal from '@/components/common/modal/BaseFormModal.vue';
 import ScoringStdForm from './ScoringStdForm.vue';
 
 import { ScoringApi } from '@/api/scoring';
-import { useLoading } from '@/composables/useLoading';
 import { useScoreStore } from '@/stores/modules/scoreStore';
-import { buildScoringStandardPayload } from '@/utils/scoringStandard';
+import { getSessionEpoch, readSession, subscribeSession } from '@/domain/auth/session';
+import { normalizeScoringId } from '@/utils/scoringStandard';
 
 const props = defineProps({
+  visible: { type: Boolean, default: false },
   addMode: {
     type: Boolean,
     default: false
@@ -50,14 +53,10 @@ const props = defineProps({
     default: false
   },
   standardId: {
-    type: Number,
+    type: [String, Number],
     default: null
   },
-  initData: {
-    type: Object,
-    default: () => ({})
-  }
-})
+});
 
 defineOptions({
   inheritAttrs: false
@@ -68,68 +67,151 @@ const emits = defineEmits(['update:visible', 'refresh']);
 const formRef = ref(null);
 const isSubmitting = ref(false);
 const scoreStore = useScoreStore();
+const context = shallowRef(null);
+const loading = ref(false);
+const detailError = ref('');
+const aiEnabled = ref(false);
+const standardData = shallowRef({});
+let nextContext = 0;
+let sessionVersion = 0;
+let activeSession = sessionIdentity(readSession(), getSessionEpoch());
 
-const handleClose = () => {
+function sessionIdentity(session, epoch) {
+  return {
+    authenticated: !!session.token,
+    sid: session.sid,
+    userId: normalizeScoringId(session.userInfo?.id),
+    epoch,
+  };
+}
+
+const unsubscribe = subscribeSession(({ session, epoch, type }) => {
+  const incoming = sessionIdentity(session, epoch);
+  // The shared epoch also changes during a cross-tab access token rotation.
+  const sameSessionRotation = type === 'synced' && incoming.authenticated && incoming.sid &&
+    incoming.sid === activeSession.sid && incoming.userId && incoming.userId === activeSession.userId;
+  const changed = incoming.authenticated !== activeSession.authenticated || incoming.sid !== activeSession.sid ||
+    (activeSession.userId && incoming.userId !== activeSession.userId) ||
+    (incoming.epoch !== activeSession.epoch && !sameSessionRotation);
+  activeSession = incoming;
+  if (changed) {
+    sessionVersion += 1;
+    if (context.value) handleClose();
+  }
+});
+
+function invalidateContext() {
+  const current = context.value;
+  context.value = null;
+  current?.controller.abort();
+}
+
+onBeforeUnmount(() => {
+  unsubscribe();
+  invalidateContext();
+});
+
+function handleClose() {
+  invalidateContext();
   emits('update:visible', false);
-};
+}
 
-const { isLoading: loading, start: startLoading, end: endLoading } = useLoading('scoringStd:detail');
-const standardData = ref({ name: '', categories: [] });
-const effectiveInitData = computed(() => (props.addMode ? { name: '', categories: [] } : standardData.value));
-
-const loadStandardDetail = async (stdId) => {
-  if (!stdId || props.addMode) {
-    return;
-  }
-  startLoading();
+async function loadStandardDetail(current) {
   try {
-    const response = await ScoringApi.getScoringStandardsDetails(stdId);
-    standardData.value = response.data || {};
-  } catch (err) {
-    ElMessage.error(`加载打分标准失败: ${err.message || err}`);
+    const response = await ScoringApi.getScoringStandardsDetails(current.standardId);
+    if (current.isCurrent()) standardData.value = response.data || {};
+  } catch {
+    if (current.isCurrent()) detailError.value = '加载打分标准失败，请关闭后重试。';
   } finally {
-    endLoading();
+    if (current.isCurrent()) loading.value = false;
   }
-};
+}
 
-const handleConfirm = async () => {
+async function loadAiCapabilities(current) {
   try {
-    // 校验表单
-    const isValid = await formRef.value.validate();
-    if (!isValid) return;
+    const response = await ScoringApi.getAiCapabilities(current.controller.signal);
+    if (current.isCurrent()) aiEnabled.value = response.data?.rubricDraft === true;
+  } catch {
+    if (current.isCurrent()) aiEnabled.value = false;
+  }
+}
 
-    isSubmitting.value = true;
+async function handleDraftRequest({ kind, params, key, signal, resolve, reject }) {
+  if (!context.value?.isCurrent() || !aiEnabled.value || !props.addMode) return;
+  try {
+    const send = kind === 'generate' ? ScoringApi.generateRubricDraft : ScoringApi.reviseRubricDraft;
+    const response = await send(params, key, signal);
+    resolve(response.data);
+  } catch (error) {
+    reject(error);
+  }
+}
 
-    // 获取表单数据
-    const rawFormData = formRef.value.getFormData();
-    const formData = buildScoringStandardPayload(rawFormData);
-    if (props.addMode) {
+async function handleConfirm() {
+  const current = context.value;
+  if (!current?.isCurrent() || isSubmitting.value || !formRef.value || (!current.addMode && !current.editMode)) return;
+
+  isSubmitting.value = true;
+  const actionName = current.addMode ? '创建' : '更新';
+  try {
+    formRef.value.validate();
+    const formData = formRef.value.getPayload();
+    if (current.addMode) {
       await ScoringApi.createScoringStandards(formData);
-      ElMessage.success('打分标准创建成功');
-    } else if (props.editMode) {
-      await ScoringApi.updateScoringStandards(props.standardId, formData);
-      // 标准内容已修改：失效对应详情缓存，避免后续打分/统计读到旧指标
-      scoreStore.clearScoreStdCache(props.standardId);
-      ElMessage.success('打分标准更新成功');
+    } else {
+      await ScoringApi.updateScoringStandards(current.standardId, formData);
     }
+    if (!current.isSessionCurrent()) return;
+    if (!current.addMode) scoreStore.clearScoreStdCache(current.standardId);
     emits('refresh', true);
+    if (!current.isCurrent()) return;
+    ElMessage.success(`打分标准${actionName}成功`);
     handleClose();
-    formRef.value.resetFormData(); // 只在成功后重置
   } catch (err) {
-    const actionName = props.addMode ? '创建' : '更新';
-    ElMessage.error(`${actionName}失败: ${err.message || err}`);
+    if (current.isCurrent()) ElMessage.error(`${actionName}失败：${err.message || err}`);
   } finally {
-    isSubmitting.value = false;
+    if (current.isCurrent()) isSubmitting.value = false;
   }
-};
+}
+
 watch(
-  () => [props.standardId, props.addMode],
-  async ([newId, addMode]) => {
-    if (!addMode) {
-      await loadStandardDetail(newId)
+  () => [props.visible, props.addMode, props.editMode, props.standardId],
+  ([visible, addMode, editMode, rawId]) => {
+    invalidateContext();
+    isSubmitting.value = false;
+    loading.value = false;
+    detailError.value = '';
+    aiEnabled.value = false;
+    standardData.value = {};
+    if (!visible) return;
+    if (!activeSession.authenticated || getSessionEpoch() !== activeSession.epoch) {
+      detailError.value = '请登录后再管理打分标准。';
+      return;
+    }
+
+    const version = sessionVersion;
+    const current = {
+      id: ++nextContext,
+      addMode,
+      editMode,
+      standardId: normalizeScoringId(rawId),
+      controller: new AbortController(),
+      isSessionCurrent: () => sessionVersion === version && getSessionEpoch() === activeSession.epoch,
+      isCurrent: () => context.value === current && current.isSessionCurrent() && props.visible &&
+        props.addMode === addMode && props.editMode === editMode && props.standardId === rawId,
+    };
+    context.value = current;
+
+    if (addMode) {
+      void loadAiCapabilities(current);
+    } else if (current.standardId) {
+      loading.value = true;
+      void loadStandardDetail(current);
+    } else {
+      detailError.value = '无法识别打分标准编号。';
     }
   },
-  { immediate: true }
+  { immediate: true },
 );
 
 </script>

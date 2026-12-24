@@ -1,3 +1,4 @@
+import { normalizeScoringId } from '@/utils/scoringStandard';
 import { ref, onMounted } from 'vue';
 import { projectApi } from '@/api/project';
 import { ScoringApi } from '@/api/scoring';
@@ -225,7 +226,7 @@ export const useScoringList = () => {
       // 仅在关键字段完整时预热缓存，避免把缺失字段的数据写进详情缓存
       scoringList.value.forEach((projectItem) => {
         const hasProjectId = Number.isFinite(Number(projectItem?.id));
-        const hasStandardId = Number.isFinite(Number(projectItem?.standardId));
+        const hasStandardId = normalizeScoringId(projectItem?.standardId) !== null;
         if (hasProjectId && hasStandardId) {
           projectStore.setProjectDetails(projectItem);
         }

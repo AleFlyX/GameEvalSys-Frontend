@@ -162,7 +162,6 @@ const buildBasicInfoSnapshot = (data) => ([
   data.description,
   data.startDate,
   data.endDate,
-  data.standardId,
   data.maliciousRuleType,
   data.maliciousScoreLower,
   data.maliciousScoreUpper,
@@ -199,6 +198,8 @@ const buildEditedData = (data) => {
     ...data,
     ...buildSubmissionConfigPayload(data),
   };
+
+  delete payload.standardId;
 
   if (!isDataAdjusted.groupIdsChanged) {
     delete payload.groupIds;

@@ -43,7 +43,7 @@ import { useProjectStore } from '@/stores/modules/projectStore';
 import { useScoreStore } from '@/stores/modules/scoreStore';
 import { ElMessage } from 'element-plus';
 import { useLoading } from '@/composables/useLoading';
-import { getIndicatorsFromStandard } from '@/utils/scoringStandard';
+import { getIndicatorsFromStandard, normalizeScoringId } from '@/utils/scoringStandard';
 
 const props = defineProps({
   disabled: {
@@ -131,8 +131,8 @@ const fetchScoringStandard = async () => {
   try {
     // 1) 先拿项目详情（优先命中缓存），再取 standardId
     const projectDetail = await projectStore.fetchProjectDetails(props.projectId);
-    const standardId = Number(projectDetail?.standardId);
-    if (Number.isFinite(standardId) && standardId > 0) {
+    const standardId = normalizeScoringId(projectDetail?.standardId);
+    if (standardId) {
       // 2) 再拿标准详情（优先命中缓存）
       const standardDetail = await scoreStore.fetchScoreStandard(standardId);
       const standardIndicators = getIndicatorsFromStandard(standardDetail);
