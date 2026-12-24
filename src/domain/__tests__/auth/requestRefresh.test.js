@@ -969,6 +969,62 @@ describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
     expect(h.message.error).toHaveBeenCalledWith('业务失败');
   });
 
+  it('同会话跨标签轮换 token 后旧刷新失败晚到（无 storage 事件、epoch/sid 不变）：按 SESSION_SUPERSEDED 丢弃，保留新 token 不提示', async () => {
+    const store = useUserStore();
+    startSession({
+      token: 'old-token',
+      sid: 'sid-1',
+      expireTime: 'e1',
+      userInfo: { id: 1, username: 'alice', role: 'admin' },
+    });
+    const epochAtStart = getSessionEpoch();
+    expect(store.isLogin).toBe(true);
+
+    const refreshGate = deferred();
+    let refreshCalls = 0;
+    let protectedCalls = 0;
+    h.axiosState.transport = async (cfg) => {
+      if (cfg.url === '/auth/refresh') {
+        refreshCalls += 1;
+        await refreshGate.promise;
+        return { data: { code: 401, message: 'Refresh Token无效', data: null } };
+      }
+      protectedCalls += 1;
+      throw httpError(cfg, 401, { code: 401, message: 'Unauthorized' });
+    };
+
+    const pending = service.get('/protected');
+    await wait(0);
+    await wait(0);
+    expect(refreshCalls).toBe(1);
+
+    // 刷新在途期间：同账号另一标签在同一会话内轮换 token（sid/epoch 不变、
+    // 不向本标签派发 storage 事件），仅共享存储中的 token 已更新
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'rotated-token');
+    localStorage.setItem(LEGACY_TOKEN_KEY, 'rotated-token');
+    expect(getSessionEpoch()).toBe(epochAtStart);
+    expect(readSid()).toBe('sid-1');
+    expect(readToken()).toBe('rotated-token');
+
+    // 旧刷新随后失败（业务 401）：修复前只比较 epoch/sid，会误清新轮换的 token 并弹重登
+    refreshGate.resolve();
+    const error = await pending.catch((err) => err);
+
+    // 新 token 保留、未登出、不弹重登提示、旧请求不重试；旧刷新失败按 SESSION_SUPERSEDED 丢弃
+    expect(isSessionSupersededError(error)).toBe(true);
+    expect(error.code).toBe(SESSION_SUPERSEDED);
+    expect(refreshCalls).toBe(1);
+    expect(protectedCalls).toBe(1);
+    expect(readToken()).toBe('rotated-token');
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe('rotated-token');
+    expect(localStorage.getItem(LEGACY_TOKEN_KEY)).toBe('rotated-token');
+    expect(readSid()).toBe('sid-1');
+    expect(localStorage.getItem(SID_KEY)).toBe('sid-1');
+    expect(getSessionEpoch()).toBe(epochAtStart);
+    expect(store.isLogin).toBe(true);
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+  });
+
   it('等待刷新期间其他请求已刷新 token：晚到的 401 直接用新 token 重试，不重复刷新', async () => {
     startSession({ token: 'old-token', sid: 'sid-1' });
     const refreshGate = deferred();
