@@ -13,6 +13,7 @@ import {
 
 const recheckInterval = 5000;
 const basisChanged = "已提交评分发生变化。请重新查询样本范围。";
+const reviewConflict = "当前复核请求无法继续。请重新查询样本范围。";
 const unavailable = "复核暂不可用。";
 const capabilityDisabled = new Error(unavailable);
 const statusOf = (error) => Number(error?.response?.status ?? error?.code);
@@ -43,7 +44,6 @@ export function useSubmissionReview(projectId, canManage) {
   let discovery;
   const requests = createReviewRequests();
   let timer;
-  let retry;
 
   function clearSelection() {
     clearTimeout(timer);
@@ -57,7 +57,6 @@ export function useSubmissionReview(projectId, canManage) {
   function close() {
     visible.value = false;
     groupId.value = "";
-    retry = null;
     clearSelection();
   }
 
@@ -87,7 +86,6 @@ export function useSubmissionReview(projectId, canManage) {
       if (!groups.value.length) close();
       if (groupId.value && !groups.value.some((group) => group.groupId === groupId.value)) {
         groupId.value = "";
-        retry = null;
         clearSelection();
       }
     } catch {
@@ -124,12 +122,10 @@ export function useSubmissionReview(projectId, canManage) {
       discovery?.abort();
       discovery = null;
       groups.value = [];
-      retry = null;
       message.value = unavailable;
       return;
     }
-    message.value = status === 409 ? basisChanged : fallback;
-    if (status === 409) retry = null;
+    message.value = status === 409 ? reviewConflict : fallback;
   }
 
   async function refreshBasis() {
@@ -141,7 +137,6 @@ export function useSubmissionReview(projectId, canManage) {
       const data = await readBasis(projectId.value, groupId.value, current.signal);
       if (!requests.isCurrent(current)) return;
       basis.value = data;
-      if (retry?.version !== data.version) retry = null;
     } catch (error) {
       reportFailure(error, current, "暂时无法查询样本范围。请重试。");
     } finally {
@@ -154,7 +149,6 @@ export function useSubmissionReview(projectId, canManage) {
 
   function select(group) {
     groupId.value = group;
-    retry = null;
     void refreshBasis();
   }
 
@@ -173,7 +167,6 @@ export function useSubmissionReview(projectId, canManage) {
       result.value = revalidatedReview(data, result.value);
       if (!result.value) {
         clearSelection();
-        retry = null;
         message.value = basisChanged;
         return;
       }
@@ -200,8 +193,7 @@ export function useSubmissionReview(projectId, canManage) {
     const id = projectId.value;
     const group = groupId.value;
     const { version } = basis.value;
-    const key = retry?.version === version ? retry.key : generateRequestId();
-    retry = { version, key };
+    const key = generateRequestId();
     clearTimeout(timer);
     const current = requests.start();
     result.value = null;
@@ -220,7 +212,6 @@ export function useSubmissionReview(projectId, canManage) {
       if (!requests.isCurrent(current)) return;
       if (!hasCurrentReviewBasis(data, generated)) {
         clearSelection();
-        retry = null;
         message.value = basisChanged;
         return;
       }
@@ -233,7 +224,6 @@ export function useSubmissionReview(projectId, canManage) {
         throw new Error(unavailable);
       basis.value = data;
       result.value = generated;
-      retry = null;
       scheduleCheck();
     } catch (error) {
       reportFailure(error, current, "复核生成失败或超时。请重新查询后重试。");
