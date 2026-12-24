@@ -57,6 +57,7 @@
 - **强制刷新失败不覆盖旧值**：已有有效缓存时 `forceRefresh: true` 失败，保留原有有效缓存（不会写入坏数据）；过期缓存仍会在读取时被清理。
 - **并发去重**：同 key 并发 `fetch` 复用同一 Promise（`scoreStdRequestMap` / `projectRequestMap`）；`.finally` 仅在 map 中仍是本次任务时才删除，避免会话切换后误删新请求。
 - **旧代际响应丢弃**：请求发起时捕获 `requestIdentity`（含 epoch/namespace）；响应或失败返回时用 `assertSameCacheIdentity` 校验，若会话已变更则抛出 `SESSION_SUPERSEDED`（`isSessionSupersededError` 可识别），不写缓存、不向新用户返回旧数据。store fetch 与页面直连 API 写缓存的路径（`useGroupScoringRecords` 的列表预热/查看详情、`useScoringList` 的列表预热）均遵循该口径；页面路径捕获身份后，响应返回时先校验再更新页面状态与缓存，旧代际响应静默丢弃不提示错误。
+- **页面局部缓存与旧身份失败**：`useScoringList` 的 `completionRateCache` 不持久化，但按 `identity.key`（namespace + epoch）分桶存储，身份变化（切换账号/登出/重新登录）时清空旧身份条目；在途完成度补齐请求仅在发起身份仍为当前身份时才读取/回写缓存。页面直连请求失败时同样校验发起身份：旧身份失败静默丢弃（不弹错误提示，`handleViewScore` 不打开详情弹窗），同身份失败保持原有错误提示。
 - **缓存不是安全边界**：即便缓存中残留旧项目/旧评分，后端仍按当前用户做归属与权限校验；前端不会用缓存绕过接口授权。
 
 ## 6. 主动失效触发点
@@ -76,10 +77,10 @@
 - **同账号重新登录不复用旧缓存**：登出会清理持久化，重新登录按冷启动处理；这是有意为之，避免旧账号残留数据被复用。
 - **`pending-user` 不持久化**：登录后 profile 未水合期间发起的缓存请求只写内存；profile 水合后身份切换会清空内存。受保护页面守卫会先等待 profile，因此正常业务路径很少落入该窗口。
 - **是否引入 TanStack Query**：本轮评估后**不引入**。现有 L1+L2、请求去重、TTL、失效点已覆盖评分/项目场景；引入查询库会带来依赖与迁移成本，且后端仍是权威数据源。若后续出现大量跨页共享查询、后台重新验证/分页游标/乐观更新需求，再按“有明确收益才替换”的原则评估。
-- **未覆盖的缓存**：`src/api/monitor.js` 监控数据、`src/api/submission.js` 上传会话/分片状态、页面组件内局部 `ref` 状态不在本缓存清单内；它们不落用户缓存 key，随组件/请求生命周期处理。
+- **未覆盖的缓存**：`src/api/monitor.js` 监控数据、`src/api/submission.js` 上传会话/分片状态、页面组件内局部 `ref` 状态不在本缓存清单内；它们不落用户缓存 key，随组件/请求生命周期处理。其中 `useScoringList` 的 `completionRateCache` 虽为页面内存缓存（不持久化），已按身份分桶并在身份切换时清空。列表/概览等页面 `ref` 数据本身不做身份分桶：`useScoringList` 列表与 `useGroupScoringRecords` 页面状态在写入前校验发起身份，`fetchScoringOverview` 尚未捕获身份（旧身份成功/失败仍可能更新概览或提示错误），属已知边界。
 
 ## 8. 测试
 
 - `src/domain/__tests__/cache/userCacheIsolation.test.js`：身份解析、A→B 切换、登出/`clearUserStore` 清空、多标签外部退出/切换、旧代际响应丢弃、TTL 过期与 `allowExpired`、失败不缓存与重试、并发去重、业务码失败不缓存、guest/pending 隔离。
-- `src/domain/__tests__/cache/pageCacheWriteIsolation.test.js`：页面直连 API 写缓存路径（小组列表预热、评分详情、项目列表预热）的在途请求 + 切换账号/登出 guest 回归，以及同会话 token 刷新、正常回写与缓存命中路径。
+- `src/domain/__tests__/cache/pageCacheWriteIsolation.test.js`：页面直连 API 写缓存路径（小组列表预热、评分详情、项目列表预热）与页面局部完成度缓存的在途请求 + 切换账号/登出 guest 回归，旧身份失败静默（不提示错误、不弹详情）与同身份失败仍提示、同身份完成度缓存命中，以及同会话 token 刷新、正常回写与缓存命中路径。
 - 相关既有测试：`src/domain/__tests__/auth/session.test.js`、`src/domain/__tests__/auth/userStoreProfile.test.js`、`src/domain/__tests__/auth/requestRefresh.test.js`（会话/刷新/多标签语义）。

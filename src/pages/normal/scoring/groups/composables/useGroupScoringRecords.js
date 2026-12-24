@@ -4,7 +4,11 @@ import { ElMessage } from 'element-plus';
 import { getProjectGroups } from '@/api/project-group';
 import { getProjectScoringRecds, ScoringApi } from '@/api/scoring';
 import { isSessionSupersededError } from '@/domain/auth/session';
-import { assertSameCacheIdentity, resolveCacheIdentity } from '@/domain/cache/userCacheScope';
+import {
+  assertSameCacheIdentity,
+  isSameCacheIdentity,
+  resolveCacheIdentity,
+} from '@/domain/cache/userCacheScope';
 
 const SUPERSEDED_RECORD_MESSAGE = '会话已变更，忽略过期的评分记录响应';
 const SUPERSEDED_GROUP_MESSAGE = '会话已变更，忽略过期的小组列表响应';
@@ -86,6 +90,8 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
       warmupScoringRecordsCache();
     } catch (error) {
       if (isSessionSupersededError(error)) return;
+      // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
+      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
       ElMessage.error(`获取评分记录失败: ${error.message || error}`);
     }
   };
@@ -110,6 +116,8 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
       await fetchScoringRecords();
     } catch (error) {
       if (isSessionSupersededError(error)) return;
+      // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
+      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
       ElMessage.error(`获取小组列表失败: ${error.message || error}`);
       console.error('Error fetching groups:', error);
     }
@@ -159,6 +167,8 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     } catch (error) {
       // 旧会话响应直接丢弃：不提示、不写缓存、不打开详情弹窗
       if (isSessionSupersededError(error)) return;
+      // 请求发起后已切换账号/登出：旧身份的失败不提示，也不打开详情弹窗
+      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
       resetScoreDetails();
       ElMessage.error(`获取评分详情失败: ${error.message || error}`);
       console.error('Error fetching scoring details:', error);
