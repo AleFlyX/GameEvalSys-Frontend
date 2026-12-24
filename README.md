@@ -18,7 +18,7 @@
 - RBAC 权限控制：支持 `super_admin`、`admin`、`scorer`、`normal` 四类角色；路由按 `meta.roles` 与 `meta.permissionCodes`（any）/`permissionCodesAll`（all）校验，权限来自 `/auth/me` 水合的 profile，要求权限但用户权限为空时拒绝；前端仅做页面访问控制，后端仍是授权权威
 - 管理功能：用户管理、评审队伍管理、项目管理、项目受审队伍管理、打分标准管理、菜单管理（含 SQL 预览）、在线用户管理
 - 业务功能：项目打分、打分标准/记录缓存、平台统计、项目统计、作业提交（大文件分片上传）
-- 缓存与诊断：`scoreStore`/`projectStore` 按会话身份隔离、登出/切换/多标签退出清理、失败不写坏缓存，请求在途期间身份变化后旧身份响应不得写入当前身份缓存；主 axios 实例携带 `X-Request-Id` 并在错误日志/提示中输出请求 ID（见 [docs/dev/app-cache.md](docs/dev/app-cache.md)、[docs/dev/request-id.md](docs/dev/request-id.md)）
+- 缓存与诊断：`scoreStore`/`projectStore` 按会话身份隔离、登出/切换/多标签退出清理、失败不写坏缓存，请求在途期间身份变化后旧身份响应不得写入当前身份缓存；主 axios 实例携带 `X-Request-Id` 并在错误日志/提示中输出请求 ID；拦截器对旧身份请求的晚到 HTTP/网络/业务错误跳过通用提示（仍保留日志与 requestId，见 [docs/dev/app-cache.md](docs/dev/app-cache.md)、[docs/dev/request-id.md](docs/dev/request-id.md)）
 - 实验功能：Page Agent 默认关闭，仅受控环境通过 `VITE_ENABLE_PAGE_AGENT=true` + 合法端点开启（见 [docs/dev/page-agent.md](docs/dev/page-agent.md)）
 - 监控：`super_admin` 可查看服务器监控与在线用户（SSE 实时流 + 降级轮询）
 - 上传网关：`upload-bff/` 独立 Node/Express 服务，负责分片/直传、合并落盘、鉴权、限流与文件回执
@@ -185,7 +185,7 @@ npm run quality:check  # 语法检查 + ESLint + 测试
 - **admin 创建 `super_admin`**：后端返回 **HTTP 200 + 业务 `code=400`**（“无权创建超级管理员”），前端按业务错误提示并保留在表单；`src/components/business/user/user-form/UserForm.vue` 与 `src/pages/admin/user/components/UserMultiAddForm.vue` 中的 `super_admin` 选项**暂时保留**（未按登录角色隐藏），管理员提交会被后端拒绝。后续应隐藏/禁用该选项或给出明确提示（列为已知项）；用户列表的角色筛选保留 `super_admin` 仅用于筛选。
 - **会话踢下线**：`admin` 可访问 `/admin/online-users/**`、`/admin/sessions/**` 并踢普通用户及其他 `admin` 的会话，但**不可踢 `super_admin` 会话**（`kick`/`kick-all` 接口会被后端拒绝）；前端在线用户/会话页面当前挂在 super-admin 菜单（`super-monitor-online`），若后续向 admin 开放入口需处理该限制与错误提示。
 - **Token 轮换与刷新失败**：刷新成功后**旧 access token 立即失效**（服务端拉黑旧 `jti`），前端必须使用新 token 重试/替换本地存储；刷新失败为 **HTTP 200 + 业务 `code=401`**（清除 refresh Cookie；缺参数等为业务 400），前端按刷新失败清理会话并跳登录。严格单次 refresh 轮换（旧 refresh 重放撤销整个会话），多标签并发刷新可能触发重登；前端已有 `refreshPromise` 单飞与 session 跨标签同步，但跨标签无共享刷新锁，属后端已接受风险。
-- **其他管理约束**：`admin` 不可修改/删除 `super_admin`，不可删除其他 `admin` 或自己，不可修改自己的角色；`/admin/menus/**`、`/admin/monitor/**`、`/actuator/**` 仅 `super_admin`；`/admin/sessions/**`、`/admin/online-users/**`、`/admin/users/**` 等管理接口由后端强制角色限制。安全层 403（HTTP 403）与业务层 403（HTTP 200 + `code=403`）并存，均由现有拦截器提示。
+- **其他管理约束**：`admin` 不可修改/删除 `super_admin`，不可删除其他 `admin` 或自己，不可修改自己的角色；`/admin/menus/**`、`/admin/monitor/**`、`/actuator/**` 仅 `super_admin`；`/admin/sessions/**`、`/admin/online-users/**`、`/admin/users/**` 等管理接口由后端强制角色限制。安全层 403（HTTP 403）与业务层 403（HTTP 200 + `code=403`）并存，均由现有拦截器提示（旧身份请求跳过通用提示，见“接口约定”）。
 
 ### 新增页面
 
@@ -212,10 +212,11 @@ npm run quality:check  # 语法检查 + ESLint + 测试
 
 - 请求拦截：自动注入 token、GET 请求附加 `_t` 防缓存参数
 - 请求 ID：为每个逻辑请求生成/携带合法 `X-Request-Id`（`[A-Za-z0-9._-]{8,64}`，优先 `crypto.randomUUID()`）；重试（401 刷新后重放、同会话 token 轮换）沿用同一 ID，`/auth/refresh` 使用独立 ID；响应/错误优先读取响应头 `X-Request-Id`（大小写兼容），未回写时回退前端生成值
-- 响应拦截：`code === 200` 返回响应；业务错误统一提示并 reject；`Blob` 响应直接返回
+- 响应拦截：`code === 200` 返回响应；同身份业务错误统一提示并 reject（旧身份请求跳过通用提示，仍 reject 原业务载荷）；`Blob` 响应直接返回
 - 401 处理：存在 `sid` 且非 `/auth/login`、`/auth/refresh`、`/auth/logout` 时，使用独立 `refreshClient`（`withCredentials: true`）调用 `POST /auth/refresh`（请求体仅 `{ sid }`，refresh token 由 HttpOnly Cookie 携带）；并发 401 复用同一刷新 Promise（按会话 epoch 区分），成功后同步 localStorage/Store/请求头并重试原请求最多一次；刷新失败清理会话、Store、动态路由与菜单缓存并弹窗引导重新登录。退出/切换后的晚到 401 或刷新响应会被静默丢弃；HTTP 200 但业务 `code !== 200`（含登录密码错误的 `code=401`）只按业务错误提示，不触发刷新/清理
 - 刷新契约（与后端 B05 对齐）：刷新成功后**旧 access token 立即失效**（服务端拉黑旧 `jti`），前端必须用新 token 重试/替换本地存储；刷新失败（会话/令牌/用户失效）为 **HTTP 200 + 业务 `code=401`**（清除 refresh Cookie），`/auth/refresh` 由 raw `refreshClient` 发出，`doRefreshToken` 对任何非 200 业务码均按刷新失败处理并清理会话；严格单次 refresh 轮换，旧 refresh 重放会撤销整个会话
-- HTTP `403/404/400/500` 等统一提示后端 `message` 或默认文案，并追加 `（请求 ID: <id>）`；网络错误同样携带请求 ID；登录 401、业务错误与重登弹窗保持既有精确文案，requestId 记录在控制台日志与 `error.requestId`
+- HTTP `403/404/400/500` 等（同身份请求）统一提示后端 `message` 或默认文案，并追加 `（请求 ID: <id>）`；网络错误同样携带请求 ID；登录 401、业务错误与重登弹窗保持既有精确文案，requestId 记录在控制台日志与 `error.requestId`
+- 旧身份请求静默（Issue #44）：请求拦截器记录发起请求的 `_sessionEpoch`/`_authSid`；响应到达时若会话 epoch 或 sid 已变化（退出/切换账号/多标签切换），该请求的 HTTP `400/403/404/500`、网络错误与 HTTP 200 业务 `code !== 200` 均跳过通用 `message.error`，仍保留脱敏错误日志、`requestId` 并 reject 原错误/原业务 `res`（不改为 `SESSION_SUPERSEDED`），由页面层既有发起身份校验静默；缺少 `_sessionEpoch` 的 config 不做旧身份判断。同身份提示文案、requestId 与错误契约不变
 - 诊断日志：错误日志只输出 `requestId/method/path/status/code/message` 白名单字段，不记录 token、Cookie、请求体或完整响应体；排查流程与后端 CORS/日志契约见 [docs/dev/request-id.md](docs/dev/request-id.md)
 
 认证接口（`src/api/user.js`，均经主 `service`）：
@@ -354,7 +355,7 @@ docker compose up -d --build --remove-orphans
 3. **`src/router/modules/testRoutes.js` 未被引用**：`router/index.js` 未引入该文件，且其引用的 `@/test/pages/uploadFile.vue` 不存在；测试组件实际通过 `routeMap` 在 `VITE_SHOW_TEST_ROUTES=true` 时注册。建议清理或修复。
 4. **`deploy/manual/.env.template` 缺少回执变量**：未包含 `FILE_RECEIPT_SECRET`、`FILE_RECEIPT_TTL_SECONDS`、`FILE_RECEIPT_ISSUER`、`FILE_RECEIPT_AUDIENCE`；按模板启动时 direct/merge 签发回执会返回 503 `FILE_RECEIPT_SECRET_INVALID`。部署前须在宿主机 `.env` 补充（`FILE_RECEIPT_SECRET` ≥32 字符，只放宿主机/密钥管理）；建议后续在模板中补占位符。
 5. **CD 当前不可执行**：self-hosted runner 已废弃、暂无替代；`cd.yml` 保留为将来配置且未在真实 runner 验证。当前发布/回滚走 `docs/operations/release-rollback.md` 的手工 `deploy/cd`（已验证 artifact）或 `deploy/manual`；恢复 runner 前不要触发 `cd.yml`（历史 queued run 处理见发布手册第 0 节）。
-6. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 已按会话身份隔离，登出/`clearUserStore`/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；失败不写坏缓存；请求在途期间若会话身份变化（退出/切换/多标签外部退出/重新登录），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存为明文 localStorage，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化但按身份隔离；页面直连请求（含 `useScoringList.fetchScoringOverview`）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示。详见 [docs/dev/app-cache.md](docs/dev/app-cache.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7.4、11 节。
+6. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 已按会话身份隔离，登出/`clearUserStore`/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；失败不写坏缓存；请求在途期间若会话身份变化（退出/切换/多标签外部退出/重新登录），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存为明文 localStorage，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化但按身份隔离；评分页直连请求（`useScoringList`、`useGroupScoringRecords`，含 `useScoringList.fetchScoringOverview`）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示；拦截器同时跳过旧身份请求的非 401/业务错误通用提示。其他页面（如 `HomePage`）直连请求未捕获发起身份，不在此静默口径内。详见 [docs/dev/app-cache.md](docs/dev/app-cache.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7.4、11 节。
 7. **Page Agent 实验功能（G07）**：默认关闭，需 `VITE_ENABLE_PAGE_AGENT=true` 且配置合法 `VITE_PAGE_AGENT_BASE_URL` 才启用；管理端入口仅管理员可见，测试路由需同时开启 `VITE_SHOW_TEST_ROUTES=true`。`page-agent@1.6.2` 与 `zod` 的审计风险未在本轮升级处理；启用前需确认端点与数据授权，不要在生产默认开启。详见 [docs/dev/page-agent.md](docs/dev/page-agent.md)。
 8. **请求 ID 覆盖范围（G06-F）**：主 `src/utils/request.js` 与 `refreshClient` 已接入 `X-Request-Id`；`src/api/monitor.js`、`src/api/submission.js` 上传客户端尚未接入。后端 filter/CORS/MDC 由并行任务 `backend-obs` 实现，合并后需联调确认 CORS 暴露响应头与日志检索。详见 [docs/dev/request-id.md](docs/dev/request-id.md)。
 

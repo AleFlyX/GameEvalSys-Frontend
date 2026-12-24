@@ -217,7 +217,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 | `admin` 创建 `super_admin` | 返回 **HTTP 200 + 业务 `code=400`**（“无权创建超级管理员”）；非法角色参数校验返回 HTTP 400 | `src/components/business/user/user-form/UserForm.vue` 与 `src/pages/admin/user/components/UserMultiAddForm.vue` 的 `super_admin` 选项暂时保留（未按登录角色隐藏），admin 提交会被拒绝并提示；后续应隐藏/禁用或给出明确提示（已知项，见第 11 节） |
 | `admin` 踢 `super_admin` 会话 | 后端拒绝 `/admin/sessions/{sid}/kick`、`/admin/users/{userId}/kick-all`；`admin` 可踢普通用户及其他 `admin` 的会话 | 在线用户/会话页面当前挂在 super-admin 菜单（`super-monitor-online`，`src/pages/super-admin/monitor/online/index.vue`）；若后续向 admin 开放入口需处理该限制与错误提示 |
 | 刷新 token | 成功后**旧 access token 立即失效**（服务端拉黑旧 `jti`）；失败为 **HTTP 200 + 业务 `code=401`**（清除 refresh Cookie；缺参数等为业务 400）；严格单次 refresh 轮换，旧 refresh 重放撤销整个会话 | `doRefreshToken` 走 raw `refreshClient` 并校验业务码，成功后 `updateSession` 再用新 token 重试；失败清理会话/Store/动态路由/菜单缓存并提示；前端不得继续使用旧 token |
-| 其他管理约束 | `admin` 不可修改/删除 `super_admin`，不可删除其他 `admin` 或自己，不可修改自己角色；`/admin/menus/**`、`/admin/monitor/**`、`/actuator/**` 仅 `super_admin`；`/admin/sessions/**`、`/admin/online-users/**`、`/admin/users/**` 等由安全层强制角色 | 前端菜单/路由/按钮仅做展示控制，后端才是授权权威；安全层 403（HTTP 403）与业务层 403（HTTP 200 + `code=403`）并存，均由现有拦截器提示 |
+| 其他管理约束 | `admin` 不可修改/删除 `super_admin`，不可删除其他 `admin` 或自己，不可修改自己角色；`/admin/menus/**`、`/admin/monitor/**`、`/actuator/**` 仅 `super_admin`；`/admin/sessions/**`、`/admin/online-users/**`、`/admin/users/**` 等由安全层强制角色 | 前端菜单/路由/按钮仅做展示控制，后端才是授权权威；安全层 403（HTTP 403）与业务层 403（HTTP 200 + `code=403`）并存，均由现有拦截器提示（旧身份请求跳过通用提示，见 6.3） |
 
 ## 6. 会话模型与请求链路
 
@@ -272,12 +272,13 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 
 - 实例：`baseURL = VITE_API_BASE_URL || "/api/v1"`，`timeout: 10000`，默认 `Content-Type: application/json;charset=utf-8`。
 - 刷新实例：`refreshClient` 同样 baseURL，`withCredentials: true`，仅用于 `/auth/refresh`（携带 HttpOnly Cookie），其余接口不发送 Cookie。
-- 请求拦截器：经 `readToken()` 读取 token（`accessToken` 优先，兼容 `token`）设置 `Authorization: Bearer <token>`；记录本次请求的 `_authToken`/`_authSid`/`_sessionEpoch` 供 401 竞态判断；GET 且有 `params` 时附加 `_t` 防缓存；`VITE_DELAY_REQUEST=true` 时延迟 5 秒。
+- 请求拦截器：经 `readToken()` 读取 token（`accessToken` 优先，兼容 `token`）设置 `Authorization: Bearer <token>`；记录本次请求的 `_authToken`/`_authSid`/`_sessionEpoch` 供 401 竞态与非 401/业务错误的发起身份校验；GET 且有 `params` 时附加 `_t` 防缓存；`VITE_DELAY_REQUEST=true` 时延迟 5 秒。
 - 请求 ID：请求拦截器调用 `ensureRequestId(config)` 为每个逻辑请求生成/携带 `X-Request-Id`（合法格式 `[A-Za-z0-9._-]{8,64}`；优先 `crypto.randomUUID()`）；重试（401 刷新后重放、同会话 token 轮换重试）沿用 `config._requestId`；`refreshClient` 也携带独立请求 ID。响应/错误优先读取响应头 `X-Request-Id`（大小写兼容），后端未回写或非法时回退到前端生成值；`error.requestId` 与返回对象的非枚举 `requestId` 用于定位请求。
 - 响应拦截器：
   - `Blob` 响应直接返回（导出类接口）；
-  - HTTP 200 且业务响应 `code === 200` 返回整个响应对象（业务层使用 `response.data`）；否则（含业务 `code=401`，如密码错误）`message.error(res.message || "请求失败")` 并 reject，**不触发刷新/清理**；
-  - HTTP 错误：优先使用后端 `data.message`；`401` 进入 `handleUnauthorizedError`，`403/404/400/500` 等统一 `message.error` 后 reject。
+  - HTTP 200 且业务响应 `code === 200` 返回整个响应对象（业务层使用 `response.data`）；否则（含业务 `code=401`，如密码错误）同身份请求 `message.error(res.message || "请求失败")` 并 reject，**不触发刷新/清理**；旧身份请求跳过 `message.error`，仍 reject 原业务 `res` 并保留日志/`requestId`；
+  - HTTP 错误：优先使用后端 `data.message`；`401` 进入 `handleUnauthorizedError`；同身份 `403/404/400/500` 等统一 `message.error` 后 reject；旧身份请求跳过通用 `message.error`，仍保留脱敏日志、`requestId` 并 reject 原 error；
+  - 发起身份校验（Issue #44）：`isRequestIdentityStale(config)` 以请求拦截器记录的 `_sessionEpoch`/`_authSid` 对比当前 `getSessionEpoch()`/`readSid()`，epoch 或 sid 任一变化即旧身份（退出/切换账号/多标签切换），非 401 错误与业务错误分支跳过通用提示；不把 reject 载荷改为 `SESSION_SUPERSEDED`（保持原错误/原 `res` 与 `requestId` 契约），由页面层既有发起身份校验静默；缺少 `_sessionEpoch` 的 config 不做旧身份判断（保持原提示，避免误判）。
 - 401 刷新逻辑（`src/utils/request.js`）：
   1. 会话已退出/切换（`sid` 变化，或 epoch 变化且 token 未变）→ 静默丢弃（`SESSION_SUPERSEDED`），不刷新、不提示；
   2. `shouldSkipRefresh(url)` 跳过 `/auth/login`、`/auth/refresh`、`/auth/logout`：login 401 仅提示“登录失败”不清会话；logout 401 不刷新、清会话、不弹重登；service 误调 `/auth/refresh` 返回 401 时清理并提示；
@@ -286,7 +287,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
   5. 其余 401：并发共享同一 `refreshPromise`（按会话 epoch 区分，退出/重登后不复用旧 Promise）；`doRefreshToken()` 需 `sid`，`refreshClient.post("/auth/refresh", { sid })` 校验 `code === 200` 与 `data.token`，返回前校验 `epoch`+`sid`（不符抛 `SESSION_SUPERSEDED`，不写回旧会话），成功后 `updateSession` 写回（同步 localStorage + Store），再用新 token 重放原请求一次。后端在轮换成功后立即拉黑旧 access token（`jti`），因此不得继续使用旧 token；
   6. 刷新失败（后端契约为 **HTTP 200 + 业务 `code=401`**，清除 refresh Cookie；前端也兜底 HTTP 401 或其它非 200 业务码）→ `clearSession({ source: "refresh-failed" })`（清 Store/storage/动态路由与菜单缓存）→ `promptRelogin("登录已失效，请重新登录")`（单次提示，确认后 `router.push("/login")`；无 router 时回退 `window.location.href`）；晚到的 `SESSION_SUPERSEDED` 不清理不提示。清理/提示前会核对会话：若已退出/切换会话（epoch/sid 变化），或同会话 token 已被其他标签轮换（epoch/sid 未变但发起刷新时的 token 已变化），旧刷新失败同样按 `SESSION_SUPERSEDED` 丢弃，避免误清另一标签刚轮换的新 token。
 - 跳转：`setRouter(router)` 已由 `src/router/index.js` 在模块加载时接入；`jumpToLogin()` 优先 `router.push("/login")`，无 router 时回退 `window.location.href = "/login"`。
-- 错误处理契约：业务错误（HTTP 200 但 `code !== 200`）由拦截器提示并 reject；调用方需要区分“已提示的业务错误”和“需要自定义提示的传输错误”，必要时用 `src/utils/requestHandler.js` 的 `requestHandler(apiFunc, params, options)` 统一 try/catch 与提示（该 helper 在模块顶层调用 `useRouter()`，新代码使用前请确认上下文）。
+- 错误处理契约：业务错误（HTTP 200 但 `code !== 200`）由拦截器提示并 reject（旧身份请求跳过通用提示但仍 reject 原载荷）；调用方需要区分“已提示的业务错误”和“需要自定义提示的传输错误”，必要时用 `src/utils/requestHandler.js` 的 `requestHandler(apiFunc, params, options)` 统一 try/catch 与提示（该 helper 在模块顶层调用 `useRouter()`，新代码使用前请确认上下文）。
 - 诊断与脱敏（G06-F）：错误日志只输出 `requestId/method/path/status/code/message` 白名单字段，不记录 `Authorization`/Cookie/请求体/完整响应体，`message` 脱敏并截断；HTTP 400/403/404/500 与网络错误 toast 追加 `（请求 ID: <id>）`；登录 401、业务错误与重登弹窗保持既有精确文案，requestId 记录在控制台日志与 `error.requestId`（详见 `docs/dev/request-id.md`）。
 
 ### 6.4 登录 / 刷新 / 登出时序
@@ -472,7 +473,7 @@ Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启
 1. **动态路由缓存与迁移**：`menuTree:v2:<role>:<id>` 按身份/版本/TTL 隔离；旧版裸 `menuTree` 数组没有身份元数据，只能迁移给当前身份一次（已知限制）。空树（合法 `[]`）视为成功并清理旧缓存，深链接落 404，不回退旧路由。
 2. **权限字段边界**：守卫/`permission.js` 支持 `permissionCodes`（any）、`permissionCodesAll`/`permissionsAll`（all）与 `roles`；但 `dynamicRouteConverter` 目前只透传后端 `permissionCodes` 与 `roles`（不生成 `permissionCodesAll`/`permissionsAll`）。若未来后端路由需要 all 语义，需扩展 converter 与后端字段。`/auth/me` 的 `permissions` 来自直接授权菜单；`/auth/routes` 会展开祖先目录，若未来给被展开的父节点配置 `componentCode`，需评估严格权限校验是否会拒绝该父路由。
 3. **profile 失败语义**：`/auth/me` 返回 401 会清理会话并跳登录；业务/网络错误保留 token 但 `profileStatus='failed'`，受保护路由重定向 `/403`（公开页仍可访问）；恢复需重新登录、刷新页面或 `refreshProfile()`。登录时 profile 失败会停留在登录页并提示。
-4. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 按会话身份隔离，登出/`clearSession`/切换/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；请求在途期间若会话身份变化（退出/切换/重新登录/多标签外部切换），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存内容为明文 localStorage，登出会清理但同机其他进程仍可能读取，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化，但按身份（namespace + epoch）隔离并在身份切换时清空；页面直连请求（含 `useScoringList.fetchScoringOverview` 概览）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示。详见 `docs/dev/app-cache.md`。
+4. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 按会话身份隔离，登出/`clearSession`/切换/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；请求在途期间若会话身份变化（退出/切换/重新登录/多标签外部切换），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存内容为明文 localStorage，登出会清理但同机其他进程仍可能读取，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化，但按身份（namespace + epoch）隔离并在身份切换时清空；评分页直连请求（`useScoringList`、`useGroupScoringRecords`，含 `useScoringList.fetchScoringOverview` 概览）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示；拦截器同步跳过旧身份请求的非 401/业务错误通用提示；其他页面（如 `HomePage`）直连请求未捕获发起身份，不在此静默口径内。详见 `docs/dev/app-cache.md`。
 5. **B05 前端对齐遗留**：admin 用户表单（`src/components/business/user/user-form/UserForm.vue`、`src/pages/admin/user/components/UserMultiAddForm.vue`）仍显示 `super_admin` 选项，admin 提交被后端拒绝（HTTP 200 + `code=400`），后续应隐藏/禁用或给出明确提示；在线用户/会话页面当前仅 super-admin 菜单入口（`super-monitor-online`），admin 调接口不可踢 `super_admin` 会话；`GET /projects/{id}` 归属限制、刷新成功旧 access 立即失效、刷新失败 HTTP 200 + `code=401` 等见 5.7。
 6. **测试遗留/历史文档**：`src/router/modules/testRoutes.js` 未被引用且其中 `@/test/pages/uploadFile.vue` 不存在；`upload-bff/README.md` 落后于代码（见 8.2，建议后续同步）。`docs/dev/router.md`、`src/domain/dynamicRoutes/README.md` 已于 2026-12-23 按最终实现更新；`docs/dev/dynamic-route-plan.md` 已标注为历史方案（以实现为准）。
 7. **部署差异**：`deploy/cd` 不含 BFF/上传代理；`deploy/manual/.env.template` 缺少 `FILE_RECEIPT_SECRET`/`FILE_RECEIPT_TTL_SECONDS`/`FILE_RECEIPT_ISSUER`/`FILE_RECEIPT_AUDIENCE`（按模板启动 direct/merge 签发回执会 503，需在宿主机 `.env` 补充）；两份 compose 共用镜像名/容器名/端口，不能并行。

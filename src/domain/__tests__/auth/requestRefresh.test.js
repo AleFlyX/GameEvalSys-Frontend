@@ -26,6 +26,10 @@ const h = vi.hoisted(() => {
           throw new Error('transport not configured');
         }
         const response = await state.transport(cfg);
+        // 与真实 axios 一致：成功响应也携带发起请求的 config，供响应拦截器读取发起身份
+        if (response && typeof response === 'object' && !response.config) {
+          response.config = cfg;
+        }
         promise = Promise.resolve(response);
       } catch (err) {
         if (err && typeof err === 'object' && !err.config) err.config = cfg;
@@ -150,6 +154,15 @@ const refreshSuccessResponse = (overrides = {}) => ({
 const okResponse = (data = { ok: true }) => ({
   data: { code: 200, message: 'ok', data },
 });
+
+const logText = (spy) =>
+  spy.mock.calls
+    .map((call) =>
+      call
+        .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+        .join(' '),
+    )
+    .join('\n');
 
 /** 模拟另一标签页退出旧会话：清除共享存储中的认证 key，并向本标签派发 storage 事件 */
 const simulateOtherTabLogout = () => {
@@ -1061,5 +1074,249 @@ describe('request.js 401 刷新、并发与退出竞态（F03）', () => {
     expect(refreshCalls).toBe(1);
     expect(protectedCalls.filter((c) => c.url === '/late')).toHaveLength(2);
     expect(protectedCalls.filter((c) => c.auth === 'Bearer new-token').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('request.js 按发起身份抑制过期请求的通用错误提示（Issue #44）', () => {
+  const SESSION_A = {
+    token: 'old-token',
+    sid: 'sid-1',
+    expireTime: 'e1',
+    userInfo: { id: 1, username: 'alice', role: 'admin' },
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    __resetSessionForTests();
+    __resetRequestStateForTests();
+    resetDynamicRouteState();
+    setActivePinia(createPinia());
+    h.axiosState.transport = null;
+    h.message.error.mockReset();
+    h.showMsgBox.mockReset().mockResolvedValue('confirm');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    __resetRequestStateForTests();
+    __resetSessionForTests();
+    localStorage.clear();
+    resetDynamicRouteState();
+  });
+
+  it.each([
+    [400, '参数错误'],
+    [403, '没有权限'],
+    [404, '资源不存在'],
+    [500, '服务器异常'],
+  ])(
+    'A 发起的请求切到 B 后以 HTTP %i 晚到失败：跳过通用 message.error，仍 reject 原错误并保留 requestId/日志',
+    async (status, backendMessage) => {
+      startSession(SESSION_A);
+      const gate = deferred();
+      let sentRequestId = '';
+      h.axiosState.transport = async (cfg) => {
+        sentRequestId = cfg._requestId;
+        await gate.promise;
+        throw httpError(cfg, status, { code: status, message: backendMessage });
+      };
+
+      const pending = service.get(`/stale-${status}`);
+      await wait(0);
+      expect(h.message.error).not.toHaveBeenCalled();
+
+      // A 的在途请求尚未返回时，另一标签退出 A 并登录 B（epoch 与 sid 均变化）
+      simulateOtherTabSessionSwitch();
+      const epochAfterSwitch = getSessionEpoch();
+      expect(readToken()).toBe('login2-token');
+      expect(readSid()).toBe('sid-2');
+      expect(epochAfterSwitch).not.toBe(1);
+
+      gate.resolve();
+      const error = await pending.catch((err) => err);
+
+      // 不再向 B 弹旧请求的通用错误提示
+      expect(h.message.error).not.toHaveBeenCalled();
+      expect(h.showMsgBox).not.toHaveBeenCalled();
+      // 仍 reject 原错误并保留 requestId，错误信息/状态码契约不变
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe(backendMessage);
+      expect(error.response.status).toBe(status);
+      expect(error.requestId).toBe(sentRequestId);
+      expect(error.config._authSid).toBe('sid-1');
+      expect(error.config._sessionEpoch).not.toBe(epochAfterSwitch);
+      // 保留脱敏错误日志用于排查（不输出给用户）
+      const text = logText(console.error);
+      expect(text).toContain(sentRequestId);
+      expect(text).toContain(`/stale-${status}`);
+      expect(text).toContain(backendMessage);
+      // B 会话完整保留
+      expect(readToken()).toBe('login2-token');
+      expect(readSid()).toBe('sid-2');
+      expect(getSessionEpoch()).toBe(epochAfterSwitch);
+    },
+  );
+
+  it('A 发起的请求切到 B 后以网络错误晚到失败：跳过通用 message.error，仍 reject 原错误并保留 requestId/日志', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      throw new Error('Network Error');
+    };
+
+    const pending = service.get('/stale-network');
+    await wait(0);
+    simulateOtherTabSessionSwitch();
+    const epochAfterSwitch = getSessionEpoch();
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).not.toHaveBeenCalled();
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Network Error');
+    expect(error.response).toBeUndefined();
+    expect(error.requestId).toBe(sentRequestId);
+    expect(error.config._authSid).toBe('sid-1');
+    const text = logText(console.error);
+    expect(text).toContain(sentRequestId);
+    expect(text).toContain('/stale-network');
+    expect(text).toContain('Network Error');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+  });
+
+  it('A 发起的请求切到 B 后以业务错误（HTTP 200 + code!=200）晚到：跳过 message.error，保持 reject 载荷与 requestId', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      await gate.promise;
+      return { data: { code: 500, message: '业务失败', data: null } };
+    };
+
+    const pending = service.get('/stale-business');
+    await wait(0);
+    simulateOtherTabSessionSwitch();
+    const epochAfterSwitch = getSessionEpoch();
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).not.toHaveBeenCalled();
+    expect(h.showMsgBox).not.toHaveBeenCalled();
+    // 业务错误契约不变：reject 原 res，requestId 仍为非枚举属性
+    expect(error).toEqual({ code: 500, message: '业务失败', data: null });
+    expect(error.requestId).toBe(sentRequestId);
+    expect(Object.keys(error)).not.toContain('requestId');
+    const text = logText(console.error);
+    expect(text).toContain(sentRequestId);
+    expect(text).toContain('/stale-business');
+    expect(text).toContain('业务失败');
+    expect(readToken()).toBe('login2-token');
+    expect(readSid()).toBe('sid-2');
+    expect(getSessionEpoch()).toBe(epochAfterSwitch);
+  });
+
+  it('epoch 未变但 sid 变化（旧身份）的 HTTP 500：同样跳过通用 message.error', async () => {
+    startSession(SESSION_A);
+    const gate = deferred();
+    h.axiosState.transport = async (cfg) => {
+      await gate.promise;
+      throw httpError(cfg, 500, { code: 500, message: '服务器异常' });
+    };
+
+    const pending = service.get('/stale-sid');
+    await wait(0);
+    const epochBefore = getSessionEpoch();
+    // 模拟共享存储中仅 sid 变化（token 未变，session 不递增 epoch）
+    localStorage.setItem(SID_KEY, 'sid-other');
+    handleStorageEvent({ key: SID_KEY, newValue: 'sid-other' });
+    expect(getSessionEpoch()).toBe(epochBefore);
+    expect(readSid()).toBe('sid-other');
+
+    gate.resolve();
+    const error = await pending.catch((err) => err);
+
+    expect(h.message.error).not.toHaveBeenCalled();
+    expect(error.requestId).toBe(error.config._requestId);
+    expect(error.config._authSid).toBe('sid-1');
+    expect(error.config._sessionEpoch).toBe(epochBefore);
+    expect(logText(console.error)).toContain(error.requestId);
+  });
+
+  it('同身份 HTTP 500 与网络错误：仍提示通用错误并携带 requestId，reject 原错误', async () => {
+    startSession(SESSION_A);
+    const sentIds = {};
+    h.axiosState.transport = async (cfg) => {
+      sentIds[cfg.url] = cfg._requestId;
+      if (cfg.url === '/same-500') {
+        throw httpError(cfg, 500, { code: 500, message: '服务器异常' });
+      }
+      throw new Error('Network Error');
+    };
+
+    const error500 = await service.get('/same-500').catch((err) => err);
+    expect(error500.requestId).toBe(sentIds['/same-500']);
+    expect(h.message.error).toHaveBeenCalledTimes(1);
+    expect(h.message.error.mock.calls[0][0]).toBe(
+      `服务器异常（请求 ID: ${sentIds['/same-500']}）`,
+    );
+
+    const networkError = await service.get('/same-network').catch((err) => err);
+    expect(networkError.requestId).toBe(sentIds['/same-network']);
+    expect(networkError.response).toBeUndefined();
+    expect(h.message.error).toHaveBeenCalledTimes(2);
+    expect(h.message.error.mock.calls[1][0]).toBe(
+      `Network Error（请求 ID: ${sentIds['/same-network']}）`,
+    );
+
+    // 同身份请求失败不改变会话
+    expect(readToken()).toBe('old-token');
+    expect(readSid()).toBe('sid-1');
+  });
+
+  it('同身份业务错误（HTTP 200 + code!=200）：仍提示并保持 reject 契约与 requestId', async () => {
+    startSession(SESSION_A);
+    let sentRequestId = '';
+    h.axiosState.transport = async (cfg) => {
+      sentRequestId = cfg._requestId;
+      return { data: { code: 500, message: '业务失败', data: null } };
+    };
+
+    const error = await service.get('/same-business').catch((err) => err);
+
+    expect(h.message.error).toHaveBeenCalledWith('业务失败');
+    expect(error).toEqual({ code: 500, message: '业务失败', data: null });
+    expect(error.requestId).toBe(sentRequestId);
+    expect(Object.keys(error)).not.toContain('requestId');
+  });
+
+  it('缺少 _sessionEpoch 的旧式 config 不按旧身份误判：保持原通用提示行为', async () => {
+    startSession(SESSION_A);
+    simulateOtherTabSessionSwitch();
+    h.axiosState.transport = async (cfg) => {
+      // 模拟未经过请求拦截器记录代际的 config（无 _sessionEpoch/_authSid），不应被误判为旧身份
+      throw httpError(
+        { url: '/legacy-config', method: 'get', headers: cfg.headers },
+        500,
+        { code: 500, message: '服务器异常' },
+      );
+    };
+
+    const error = await service.get('/legacy-config').catch((err) => err);
+
+    expect(error.message).toBe('服务器异常');
+    expect(error.requestId).toBeTruthy();
+    expect(h.message.error).toHaveBeenCalledTimes(1);
+    expect(h.message.error.mock.calls[0][0]).toContain('服务器异常');
+    expect(h.message.error.mock.calls[0][0]).toContain(error.requestId);
   });
 });
