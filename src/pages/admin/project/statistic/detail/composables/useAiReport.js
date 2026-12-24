@@ -7,6 +7,7 @@ import {
   listAiReports,
   retryAiReport,
 } from "@/api/statistic";
+import { normalizeStringList } from "@/domain/auth/permission";
 import { getSessionEpoch, readSession, subscribeSession } from "@/domain/auth/session";
 import { generateRequestId } from "@/utils/requestId";
 
@@ -76,6 +77,18 @@ function saveReport(blob, reportId, format) {
   }
 }
 
+function sessionIdentity({ token, sid, userInfo }, epoch) {
+  const roles = normalizeStringList(userInfo?.roles);
+  return {
+    authenticated: Boolean(token),
+    sid,
+    userId: userInfo?.id,
+    role: userInfo?.role,
+    roles: JSON.stringify((roles.length ? roles : normalizeStringList([userInfo?.role])).sort()),
+    epoch,
+  };
+}
+
 export function useAiReport(projectId, isAdmin) {
   const enabled = ref(false);
   const visible = ref(false);
@@ -100,8 +113,7 @@ export function useAiReport(projectId, isAdmin) {
   let detail = null;
   let timer;
   let capabilityRequest;
-  let epoch = getSessionEpoch();
-  let session = readSession();
+  let session = sessionIdentity(readSession(), getSessionEpoch());
   const retryKeys = shallowReactive(new Map());
   const canReplayRetry = computed(() => retryKeys.has(selectedId.value));
   const reportUpdates = new Map();
@@ -146,7 +158,7 @@ export function useAiReport(projectId, isAdmin) {
   }
 
   function refreshCapability() {
-    if (!projectId.value || !isAdmin.value || !session.token) return;
+    if (!projectId.value || !isAdmin.value || !session.authenticated) return;
     if (capabilityRequest) return capabilityRequest;
     const current = scope;
     capabilityRequest = getAiCapabilities(current.signal)
@@ -167,14 +179,23 @@ export function useAiReport(projectId, isAdmin) {
   }
 
   const unsubscribe = subscribeSession((event) => {
-    const incoming = event.session;
-    const changed =
-      event.epoch !== epoch ||
+    const incoming = sessionIdentity(event.session, event.epoch);
+    const identityChanged =
+      incoming.authenticated !== session.authenticated ||
       incoming.sid !== session.sid ||
-      Boolean(incoming.token) !== Boolean(session.token) ||
-      incoming.userInfo?.id !== session.userInfo?.id;
+      incoming.userId !== session.userId ||
+      incoming.role !== session.role ||
+      incoming.roles !== session.roles;
+    // A stable sid identifies the session during rotation, including with legacy numeric user IDs.
+    const sameSessionRotation =
+      event.type === "synced" &&
+      event.external &&
+      event.tokenChanged &&
+      incoming.authenticated &&
+      incoming.sid &&
+      !identityChanged;
+    const changed = identityChanged || (incoming.epoch !== session.epoch && !sameSessionRotation);
     session = incoming;
-    epoch = event.epoch;
     if (changed) {
       resetScope();
       void refreshCapability();

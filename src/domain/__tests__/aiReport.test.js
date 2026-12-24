@@ -2,7 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AxiosError } from "axios";
 import { effectScope, nextTick, ref } from "vue";
 import service from "@/utils/request";
-import { clearSession, startSession } from "@/domain/auth/session";
+import {
+  ACCESS_TOKEN_KEY,
+  LEGACY_TOKEN_KEY,
+  SID_KEY,
+  USER_INFO_KEY,
+  clearSession,
+  getSessionEpoch,
+  initSessionStorageSync,
+  startSession,
+} from "@/domain/auth/session";
 import {
   decodeReportFile,
   useAiReport,
@@ -15,6 +24,8 @@ const projectA = "9007199254740993";
 const projectB = "9007199254740995";
 const reportA = "9007199254740997";
 const reportB = "9007199254740999";
+const administrator = { id: "9007199254741001", role: "admin", roles: ["admin"] };
+const login = { token: "synthetic-session-a", sid: "synthetic-a", userInfo: administrator };
 const resource = (projectId, reportId, status = "GENERATING", extra = {}) => ({
   projectId,
   reportId,
@@ -437,6 +448,200 @@ describe("幂等与延迟响应", () => {
     await download;
     expect(createElement).not.toHaveBeenCalled();
     expect(reports.exporting.value).toBe("");
+  });
+});
+
+describe("报告与跨标签会话同步", () => {
+  const failed = resource(projectA, reportA, "FAILED", { retryable: true });
+  const pending = resource(projectA, reportA);
+  const legacyAdministrator = {
+    ...administrator,
+    ...JSON.parse('{"id":9007199254741001}'),
+  };
+  let storageEvents;
+  let stopStorageSync;
+
+  beforeEach(() => {
+    storageEvents = new EventTarget();
+    stopStorageSync = initSessionStorageSync(storageEvents);
+  });
+
+  afterEach(() => stopStorageSync());
+
+  function changeStorage(key, newValue) {
+    const storageArea = globalThis.localStorage;
+    const oldValue = storageArea.getItem(key);
+    if (newValue === null) storageArea.removeItem(key);
+    else storageArea.setItem(key, newValue);
+    storageEvents.dispatchEvent(
+      Object.assign(new Event("storage"), {
+        key,
+        oldValue,
+        newValue,
+        storageArea,
+      }),
+    );
+  }
+
+  it.each([
+    ["字符串 ID 请求超时", "超时", administrator],
+    ["字符串 ID 请求迟到受理", "迟到受理", administrator],
+    ["旧版数字 ID 请求超时", "超时", legacyAdministrator],
+  ])("同一管理员跨标签轮换时，%s仍可确认原创建操作", async (_scenario, outcome, userInfo) => {
+    const keys = [];
+    let release;
+    adapter.mockImplementation(async (config) => {
+      if (config.url === "/ai/capabilities") return capabilities(config);
+      if (config.method !== "post") return history(config);
+      keys.push(config.headers.get("Idempotency-Key"));
+      if (keys.length > 1) return response(config, pending, 202);
+      return new Promise((resolve, reject) => {
+        release = () => {
+          if (outcome === "超时")
+            reject(new AxiosError("Synthetic timeout", "ECONNABORTED", config));
+          else resolve(response(config, pending, 202));
+        };
+      });
+    });
+    startSession({ ...login, userInfo });
+    await start();
+    await reports.open();
+    const first = reports.create();
+    await settle();
+    const epoch = getSessionEpoch();
+    expect(release).toBeTypeOf("function");
+    changeStorage(ACCESS_TOKEN_KEY, "synthetic-rotated");
+    expect(getSessionEpoch()).toBe(epoch + 1);
+    release();
+    await first;
+    expect(keys[0]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
+    expect(reports.visible.value).toBe(true);
+
+    if (outcome === "超时") {
+      expect(reports.canReplayCreate.value).toBe(true);
+      expect(reports.actionError.value).toContain("重试上次提交");
+      await reports.replayCreate();
+      expect(keys).toEqual([keys[0], keys[0]]);
+    } else {
+      expect(keys).toHaveLength(1);
+    }
+    expect(reports.canReplayCreate.value).toBe(false);
+    expect(reports.report.value).toMatchObject({ reportId: reportA, status: "GENERATING" });
+  });
+
+  it("同一管理员跨标签轮换后，失败报告重放超时重试的原键", async () => {
+    const keys = [];
+    adapter.mockImplementation(async (config) => {
+      if (config.url === "/ai/capabilities") return capabilities(config);
+      if (config.method === "post") {
+        keys.push(config.headers.get("Idempotency-Key"));
+        if (keys.length === 1) throw new AxiosError("Synthetic timeout", "ECONNABORTED", config);
+        return response(config, failed, 202);
+      }
+      if (config.url.endsWith("/ai-reports")) return history(config, failed);
+      return response(config, failed);
+    });
+    startSession(login);
+    await start();
+    await reports.open();
+    await settle();
+    await reports.retry();
+    expect(reports.canReplayRetry.value).toBe(true);
+    changeStorage(ACCESS_TOKEN_KEY, "synthetic-rotated");
+    expect(reports.visible.value).toBe(true);
+    expect(reports.canReplayRetry.value).toBe(true);
+    await reports.retry();
+    expect(keys[0]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(reports.actionError.value).toContain("上次重试已受理");
+    expect(reports.canReplayRetry.value).toBe(false);
+  });
+
+  it.each([
+    ["sid 变化", () => changeStorage(SID_KEY, "synthetic-b")],
+    [
+      "用户变化",
+      () =>
+        changeStorage(USER_INFO_KEY, JSON.stringify({ ...administrator, id: "9007199254741003" })),
+    ],
+    [
+      "旧版数字 ID 的用户变化",
+      () =>
+        changeStorage(USER_INFO_KEY, '{"id":9007199254741007,"role":"admin","roles":["admin"]}'),
+      { ...login, userInfo: legacyAdministrator },
+    ],
+    [
+      "缺少 sid 时的令牌轮换",
+      () => changeStorage(ACCESS_TOKEN_KEY, "synthetic-rotated"),
+      { ...login, sid: "" },
+    ],
+    [
+      "角色变化",
+      () => changeStorage(USER_INFO_KEY, JSON.stringify({ ...administrator, role: "super_admin" })),
+    ],
+    [
+      "角色列表变化",
+      () =>
+        changeStorage(
+          USER_INFO_KEY,
+          JSON.stringify({ ...administrator, roles: ["admin", "scorer"] }),
+        ),
+    ],
+    ["新登录", () => startSession({ ...login, token: "synthetic-new-login" })],
+    [
+      "退出",
+      () => {
+        globalThis.localStorage.removeItem(LEGACY_TOKEN_KEY);
+        changeStorage(ACCESS_TOKEN_KEY, null);
+      },
+    ],
+  ])("%s 时清除创建和重试的键，并丢弃旧请求回执", async (_event, change, initial = login) => {
+    const retryKeys = [];
+    let release;
+    adapter.mockImplementation(async (config) => {
+      if (config.url === "/ai/capabilities") return capabilities(config);
+      if (config.url.endsWith("/retry")) {
+        retryKeys.push(config.headers.get("Idempotency-Key"));
+        if (retryKeys.length > 1) return response(config, pending, 202);
+        return new Promise((resolve) => {
+          release = () => resolve(response(config, pending, 202));
+        });
+      }
+      if (config.method === "post")
+        throw new AxiosError("Synthetic timeout", "ECONNABORTED", config);
+      if (config.url.endsWith("/ai-reports")) return history(config, failed);
+      return response(config, failed);
+    });
+    startSession(initial);
+    await start();
+    await reports.open();
+    await settle();
+    await reports.create();
+    const originalRetry = reports.retry();
+    await settle();
+    expect(reports.canReplayCreate.value).toBe(true);
+    expect(reports.canReplayRetry.value).toBe(true);
+    expect(release).toBeTypeOf("function");
+    change();
+    release();
+    await originalRetry;
+    expect(reports.visible.value).toBe(false);
+    expect(reports.canReplayCreate.value).toBe(false);
+    expect(reports.report.value).toBeNull();
+
+    if (_event === "退出") startSession(login);
+    await settle();
+    await reports.open();
+    await settle();
+    expect(reports.canReplayRetry.value).toBe(false);
+    const calls = adapter.mock.calls.length;
+    await reports.replayCreate();
+    expect(adapter).toHaveBeenCalledTimes(calls);
+    await reports.retry();
+    expect(retryKeys).toHaveLength(2);
+    expect(retryKeys[0]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
+    expect(retryKeys[1]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
+    expect(retryKeys[1]).not.toBe(retryKeys[0]);
   });
 });
 
