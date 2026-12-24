@@ -319,6 +319,139 @@ describe('页面直连 API 写入缓存前的身份校验（G05 / Issue #22）',
       expect(showScoringDetailDialog.value).toBe(true);
       expect(messageMock.error).not.toHaveBeenCalled();
     });
+
+    it('小组列表在途时切换账号并请求失败：旧身份失败不提示错误', async () => {
+      loginAs(1);
+      const scoreStore = useScoreStore();
+      const projectStore = useProjectStore();
+      const projectId = ref(100);
+      const { fetchGroups } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
+
+      const started = deferred();
+      const gate = deferred();
+      projectGroupApiMock.getProjectGroups.mockImplementationOnce(() => {
+        started.resolve();
+        return gate.promise;
+      });
+
+      const pending = fetchGroups();
+      await started.promise;
+
+      loginAs(2);
+      gate.reject(new Error('Request failed with status code 500'));
+      await pending;
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(projectStore.getProjectDetails(100)).toBeNull();
+    });
+
+    it('评分记录预热在途时切换账号并请求失败：旧身份失败不提示错误', async () => {
+      loginAs(1);
+      const scoreStore = useScoreStore();
+      const projectStore = useProjectStore();
+      const projectId = ref(100);
+      const { fetchGroups } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
+
+      projectGroupApiMock.getProjectGroups.mockResolvedValueOnce({
+        code: 200,
+        data: [{ id: 1, name: 'A组' }],
+      });
+      const started = deferred();
+      const gate = deferred();
+      scoringApiMock.getProjectScoringRecds.mockImplementationOnce(() => {
+        started.resolve();
+        return gate.promise;
+      });
+
+      const pending = fetchGroups();
+      await started.promise;
+
+      loginAs(2);
+      gate.reject(new Error('Network Error'));
+      await pending;
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(scoreStore.getScoringRecordsCache(100, 1)).toBeNull();
+      expect(cacheKeys()).toEqual([]);
+    });
+
+    it('查看详情在途时切换账号并请求失败：旧身份失败不提示错误且不弹出详情', async () => {
+      loginAs(1);
+      const scoreStore = useScoreStore();
+      const projectStore = useProjectStore();
+      const projectId = ref(100);
+      projectStore.setProjectDetails({ id: 100, name: 'A项目', standardId: 10 });
+      scoreStore.setScoreStdCache(10, { id: 10, name: 'A标准' });
+      const { handleViewScore, showScoringDetailDialog, scoringDetails } =
+        useGroupScoringRecords({ projectId, projectStore, scoreStore });
+
+      const started = deferred();
+      const gate = deferred();
+      scoringApiMock.getScoringRecord.mockImplementationOnce(() => {
+        started.resolve();
+        return gate.promise;
+      });
+
+      const pending = handleViewScore({ id: 1, projectId: 100 });
+      await started.promise;
+
+      loginAs(2);
+      gate.reject(new Error('Request failed with status code 500'));
+      await pending;
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(showScoringDetailDialog.value).toBe(false);
+      expect(scoringDetails.value).toEqual([]);
+      expect(scoreStore.scoringRecordsCache.size).toBe(0);
+    });
+
+    it('正常同身份失败：小组列表与评分记录仍提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const scoreStore = useScoreStore();
+      const projectStore = useProjectStore();
+      const projectId = ref(100);
+      const { fetchGroups } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
+
+      projectGroupApiMock.getProjectGroups.mockRejectedValueOnce(
+        new Error('Request failed with status code 500'),
+      );
+      await fetchGroups();
+
+      expect(messageMock.error).toHaveBeenCalledTimes(1);
+      expect(String(messageMock.error.mock.calls[0][0])).toContain('获取小组列表失败');
+
+      projectGroupApiMock.getProjectGroups.mockResolvedValueOnce({
+        code: 200,
+        data: [{ id: 1, name: 'A组' }],
+      });
+      scoringApiMock.getProjectScoringRecds.mockRejectedValueOnce(new Error('Network Error'));
+      await fetchGroups();
+
+      expect(messageMock.error).toHaveBeenCalledTimes(2);
+      expect(String(messageMock.error.mock.calls[1][0])).toContain('获取评分记录失败');
+      errorSpy.mockRestore();
+    });
+
+    it('正常同身份失败：查看详情仍提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const scoreStore = useScoreStore();
+      const projectStore = useProjectStore();
+      const projectId = ref(100);
+      projectStore.setProjectDetails({ id: 100, name: 'A项目', standardId: 10 });
+      scoreStore.setScoreStdCache(10, { id: 10, name: 'A标准' });
+      const { handleViewScore } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
+
+      scoringApiMock.getScoringRecord.mockRejectedValueOnce(
+        new Error('Request failed with status code 500'),
+      );
+      await handleViewScore({ id: 1, projectId: 100 });
+
+      expect(messageMock.error).toHaveBeenCalledTimes(1);
+      expect(String(messageMock.error.mock.calls[0][0])).toContain('获取评分详情失败');
+      errorSpy.mockRestore();
+    });
   });
 
   describe('useScoringList', () => {
@@ -466,6 +599,145 @@ describe('页面直连 API 写入缓存前的身份校验（G05 / Issue #22）',
       ]);
       expect(messageMock.error).not.toHaveBeenCalled();
       warnSpy.mockRestore();
+    });
+
+    it('完成度补齐在途时切换账号：A 的结果不进入页面完成度缓存，B 重新计算', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh, scoringList } = useScoringList();
+
+      // A 的列表缺少完成度字段，触发按项目补齐
+      projectApiMock.getAuthorizedProjectList.mockResolvedValueOnce({
+        data: {
+          list: [{ id: 200, name: 'A项目', standardId: 10 }],
+          total: 1,
+        },
+      });
+      const enrichStarted = deferred();
+      const enrichGate = deferred();
+      projectGroupApiMock.getProjectGroups.mockImplementationOnce(() => {
+        enrichStarted.resolve();
+        return enrichGate.promise;
+      });
+      scoringApiMock.getProjectScoringRecds.mockResolvedValueOnce({
+        data: { list: [{ groupId: 1 }, { groupId: 2 }] },
+      });
+      scoringApiMock.getScoringOverview.mockResolvedValue({ data: null });
+
+      handleRefresh();
+      await enrichStarted.promise;
+
+      // A 的完成度请求在途时切换到 B
+      loginAs(2);
+      enrichGate.resolve({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] });
+      await flushTimers();
+
+      // A 的完成度响应（2/4 = 50%）不得写入页面缓存，列表也不得更新
+      expect(scoringList.value).toEqual([]);
+
+      // B 刷新同一项目：不应命中 A 的 50%，应重新请求并按 B 数据计算（1/4 = 25%）
+      projectApiMock.getAuthorizedProjectList.mockResolvedValueOnce({
+        data: {
+          list: [{ id: 200, name: 'B项目', standardId: 10 }],
+          total: 1,
+        },
+      });
+      projectGroupApiMock.getProjectGroups.mockResolvedValueOnce({
+        data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+      });
+      scoringApiMock.getProjectScoringRecds.mockResolvedValueOnce({
+        data: { list: [{ groupId: 1 }] },
+      });
+
+      handleRefresh();
+      await flushTimers();
+
+      expect(projectGroupApiMock.getProjectGroups).toHaveBeenCalledTimes(2);
+      expect(scoringApiMock.getProjectScoringRecds).toHaveBeenCalledTimes(2);
+      expect(scoringList.value).toEqual([
+        { id: 200, name: 'B项目', standardId: 10, completionRate: '25%' },
+      ]);
+      expect(messageMock.error).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('同身份重复刷新：完成度缓存命中，不重复请求小组与评分记录', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh, scoringList } = useScoringList();
+
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: {
+          list: [{ id: 200, name: 'A项目', standardId: 10 }],
+          total: 1,
+        },
+      });
+      projectGroupApiMock.getProjectGroups.mockResolvedValue({
+        data: [{ id: 1 }, { id: 2 }],
+      });
+      scoringApiMock.getProjectScoringRecds.mockResolvedValue({
+        data: { list: [{ groupId: 1 }] },
+      });
+      scoringApiMock.getScoringOverview.mockResolvedValue({ data: null });
+
+      handleRefresh();
+      await flushTimers();
+      expect(scoringList.value).toEqual([
+        { id: 200, name: 'A项目', standardId: 10, completionRate: '50%' },
+      ]);
+      expect(projectGroupApiMock.getProjectGroups).toHaveBeenCalledTimes(1);
+      expect(scoringApiMock.getProjectScoringRecds).toHaveBeenCalledTimes(1);
+
+      handleRefresh();
+      await flushTimers();
+      expect(scoringList.value).toEqual([
+        { id: 200, name: 'A项目', standardId: 10, completionRate: '50%' },
+      ]);
+      expect(projectGroupApiMock.getProjectGroups).toHaveBeenCalledTimes(1);
+      expect(scoringApiMock.getProjectScoringRecds).toHaveBeenCalledTimes(1);
+      expect(messageMock.error).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('项目列表在途时切换账号并请求失败：旧身份失败不提示错误', async () => {
+      loginAs(1);
+      const { handleRefresh, scoringList } = useScoringList();
+
+      const started = deferred();
+      const gate = deferred();
+      projectApiMock.getAuthorizedProjectList.mockImplementationOnce(() => {
+        started.resolve();
+        return gate.promise;
+      });
+      scoringApiMock.getScoringOverview.mockResolvedValue({ data: null });
+
+      handleRefresh();
+      await started.promise;
+
+      loginAs(2);
+      gate.reject(new Error('Request failed with status code 500'));
+      await flushTimers();
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(scoringList.value).toEqual([]);
+    });
+
+    it('项目列表正常同身份失败：仍提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh } = useScoringList();
+
+      projectApiMock.getAuthorizedProjectList.mockRejectedValueOnce(
+        new Error('Request failed with status code 500'),
+      );
+      scoringApiMock.getScoringOverview.mockResolvedValue({ data: null });
+
+      handleRefresh();
+      await flushTimers();
+
+      expect(messageMock.error).toHaveBeenCalledTimes(1);
+      expect(String(messageMock.error.mock.calls[0][0])).toContain('获取项目列表失败');
+      errorSpy.mockRestore();
     });
   });
 });

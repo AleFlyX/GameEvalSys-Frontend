@@ -7,7 +7,11 @@ import { useLoading } from '@/composables/useLoading';
 import { useMessage } from '@/composables/useMessage';
 import { useElPagination } from '@/composables/useElPagination';
 import { isSessionSupersededError } from '@/domain/auth/session';
-import { assertSameCacheIdentity, resolveCacheIdentity } from '@/domain/cache/userCacheScope';
+import {
+  assertSameCacheIdentity,
+  isSameCacheIdentity,
+  resolveCacheIdentity,
+} from '@/domain/cache/userCacheScope';
 
 const SUPERSEDED_PROJECT_LIST_MESSAGE = '会话已变更，忽略过期的项目列表响应';
 
@@ -21,8 +25,10 @@ export const useScoringList = () => {
   const projectStore = useProjectStore();
   const message = useMessage();
   const scoringList = ref([]);
-  // 项目维度的完成度缓存：避免翻页/刷新时重复请求同一项目
+  // 项目维度的完成度缓存：按缓存身份（namespace + epoch）隔离，避免同组件切换账号后复用上一身份结果
+  // key: `<identity.key>:<projectId>`；身份切换时整体清空旧身份条目
   const completionRateCache = new Map();
+  let completionRateCacheIdentityKey = null;
   const scoringOverview = ref({
     totalProjects: '0',
     ongoingProjects: '0',
@@ -95,13 +101,27 @@ export const useScoringList = () => {
     return null;
   };
 
+  const getCompletionRateCacheKey = (identity, projectId) => `${identity.key}:${projectId}`;
+
+  // 身份变化（切换账号/登出/重新登录）时清空页面局部完成度缓存，避免 B 复用 A 的计算结果
+  const syncCompletionRateCacheIdentity = (identity) => {
+    if (completionRateCacheIdentityKey !== identity.key) {
+      completionRateCache.clear();
+      completionRateCacheIdentityKey = identity.key;
+    }
+  };
+
   // 当列表缺少完成度字段时，按“已评分小组数 / 项目总小组数”兜底计算
-  const fetchCompletionRateByProjectId = async (projectId) => {
+  const fetchCompletionRateByProjectId = async (projectId, requestIdentity) => {
     const numericProjectId = Number(projectId);
     if (!Number.isFinite(numericProjectId)) return '0%';
+    // 请求发起身份已不是当前身份：不读取、不回写上一身份的完成度缓存
+    if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return '0%';
+
+    const cacheKey = getCompletionRateCacheKey(requestIdentity, numericProjectId);
     // 命中缓存则直接返回，避免重复并发请求
-    if (completionRateCache.has(numericProjectId)) {
-      return completionRateCache.get(numericProjectId);
+    if (completionRateCache.has(cacheKey)) {
+      return completionRateCache.get(cacheKey);
     }
 
     try {
@@ -113,7 +133,10 @@ export const useScoringList = () => {
       const groups = Array.isArray(groupsResponse?.data) ? groupsResponse.data : [];
       const totalGroups = groups.length;
       if (totalGroups === 0) {
-        completionRateCache.set(numericProjectId, '0%');
+        // 在途期间切换账号/登出：结果不回写页面完成度缓存
+        if (isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) {
+          completionRateCache.set(cacheKey, '0%');
+        }
         return '0%';
       }
 
@@ -122,7 +145,10 @@ export const useScoringList = () => {
       const scoredGroupIds = new Set(recordList.map((item) => item?.groupId).filter((groupId) => Number.isFinite(Number(groupId))));
       const completionPercent = (scoredGroupIds.size / totalGroups) * 100;
       const computedRate = normalizePercent(completionPercent) || '0%';
-      completionRateCache.set(numericProjectId, computedRate);
+      // 在途期间切换账号/登出：结果不回写页面完成度缓存（调用方身份校验会丢弃整次响应）
+      if (isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) {
+        completionRateCache.set(cacheKey, computedRate);
+      }
       return computedRate;
     } catch (error) {
       console.warn(`Fetch completion rate failed for project ${projectId}:`, error);
@@ -131,7 +157,7 @@ export const useScoringList = () => {
   };
 
   // 给当前页项目补齐 completionRate，保证表格列始终可展示
-  const enrichCompletionRates = async (projects = []) => {
+  const enrichCompletionRates = async (projects = [], requestIdentity = resolveCacheIdentity()) => {
     const mappedProjects = await Promise.all((projects || []).map(async (projectItem) => {
       const cachedRate = getCompletionRateFromProject(projectItem);
       if (cachedRate !== null) {
@@ -141,7 +167,7 @@ export const useScoringList = () => {
         };
       }
 
-      const completionRate = await fetchCompletionRateByProjectId(projectItem?.id);
+      const completionRate = await fetchCompletionRateByProjectId(projectItem?.id, requestIdentity);
       return {
         ...projectItem,
         completionRate,
@@ -174,6 +200,7 @@ export const useScoringList = () => {
     StartInit();
     // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得预热当前用户缓存
     const requestIdentity = resolveCacheIdentity();
+    syncCompletionRateCacheIdentity(requestIdentity);
     try {
       disabled.value = true;
 
@@ -181,7 +208,7 @@ export const useScoringList = () => {
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
       console.log('use ScoringList', response.data)
       const projectList = response.data.list || [];
-      const enrichedProjects = await enrichCompletionRates(projectList);
+      const enrichedProjects = await enrichCompletionRates(projectList, requestIdentity);
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
       scoringList.value = enrichedProjects;
       total.value = response.data.total || 0;
@@ -198,6 +225,8 @@ export const useScoringList = () => {
     } catch (error) {
       // 旧会话响应直接丢弃：不提示、不写缓存、不更新当前列表
       if (isSessionSupersededError(error)) return;
+      // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
+      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
       message.error('获取项目列表失败: ' + error);
       console.error('Error fetching projects:', error);
     } finally {
