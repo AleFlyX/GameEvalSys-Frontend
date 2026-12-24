@@ -226,8 +226,8 @@ const handleSubmit = async () => {
     });
 
     if (response.code === 200) {
-      const projectId = Number(props.projectId);
-      const groupId = Number(props.groupId);
+      const projectId = normalizeScoringId(props.projectId);
+      const groupId = normalizeScoringId(props.groupId);
       // 提交成功后失效当前小组评分缓存，避免查看详情读到旧数据
       scoreStore.clearScoringRecordsCache(projectId, groupId);
 

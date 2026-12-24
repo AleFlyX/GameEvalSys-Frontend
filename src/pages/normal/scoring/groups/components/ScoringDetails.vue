@@ -27,7 +27,7 @@
 <script setup>
 import MyBtn from '@/components/common/form/MyBtn.vue';
 import { ref, watch } from 'vue';
-import { getIndicatorsFromStandard } from '@/utils/scoringStandard';
+import { getIndicatorsFromStandard, normalizeScoringId } from '@/utils/scoringStandard';
 import ScoringModalHeader from './ScoringModalHeader.vue';
 import ScoringIndicatorRow from './ScoringIndicatorRow.vue';
 const props = defineProps({
@@ -66,11 +66,11 @@ watch(
     }
 
     const scoreMap = new Map(
-      scoreItems.map((item) => [Number(item?.indicatorId), Number(item?.score ?? 0)])
+      scoreItems.map((item) => [normalizeScoringId(item?.indicatorId), Number(item?.score ?? 0)])
     );
 
     scoringDetailsRes.value = standardIndicators.map((indicator, index) => {
-      const indicatorId = Number(indicator?.id);
+      const indicatorId = normalizeScoringId(indicator?.id);
       const mappedScore = scoreMap.get(indicatorId);
 
       return {

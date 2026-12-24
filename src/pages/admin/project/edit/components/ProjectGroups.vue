@@ -9,7 +9,7 @@
       <el-select v-model="selectedGroupId" filterable remote reserve-keyword placeholder="搜索并选择小组"
         :remote-method="remoteSearchGroups" debounce="500" :loading="groupsLoading" clearable style="width: 300px;">
         <el-option v-for="group in groupsOptions" :key="group.id" :label="group.name" :value="group.id"
-          :disabled="groupsList.some(g => g.id === group.id)">
+          :disabled="groupsList.some(g => String(g.id) === String(group.id))">
           <span style="float: left">{{ group.name }}</span>
           <span style="float: right; color: var(--el-text-color-secondary); font-size: 13px">
             {{ group.description || '暂无描述' }}
@@ -96,7 +96,7 @@ const fetchProjectGroups = async () => {
   };
   try {
     if (props.projectId) {
-      const response = await projectGroupApi.getProjectGroups(props.projectId);
+      const response = await projectGroupApi.getProjectGroups(props.projectId, { management: true });
       console.log('获取项目关联的小组列表id :', props.projectId, response.data)
       groupsList.value = response.data || [];
       // emits('inited', true)
@@ -150,7 +150,7 @@ const handleAddGroup = async () => {
   }
 
   // 检查是否已经在列表中
-  if (groupsList.value.some(g => g.id === selectedGroupId.value)) {
+  if (groupsList.value.some(g => String(g.id) === String(selectedGroupId.value))) {
     ElMessage.warning('该小组已在列表中');
     selectedGroupId.value = null;
     return;
@@ -160,7 +160,7 @@ const handleAddGroup = async () => {
   groupsList.value.push(selectedGroup);
 
   // 更新父组件数据
-  emits('update:groupIds', groupsList.value.map(item => item.id));
+  emits('update:groupIds', groupsList.value.map(item => String(item.id)));
   emits('successNotice', '添加 ' + selectedGroup.name + ' 成功');
   emits('edited', { edited: true, cache: groupsList.value });
 
@@ -179,7 +179,7 @@ const removeGroupsByIds = (targetIds) => {
   groupsList.value = filteredGroupInfos;
   selectedGroups.value = [];
   groupsTableRef.value?.clearSelection();
-  emits('update:groupIds', filteredGroupInfos.map(item => item.id));
+  emits('update:groupIds', filteredGroupInfos.map(item => String(item.id)));
   emits('edited', { edited: true, cache: filteredGroupInfos });
 };
 

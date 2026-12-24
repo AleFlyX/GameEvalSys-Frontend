@@ -1,3 +1,5 @@
+import { loadScoringRecords } from '@/pages/normal/scoring/loadScoringRecords';
+import { progressCacheForPage, scoringProgress } from '@/domain/scoring/peerProgress';
 import { normalizeScoringId } from '@/utils/scoringStandard';
 import { ref, onMounted } from 'vue';
 import { projectApi } from '@/api/project';
@@ -27,10 +29,7 @@ export const useScoringList = () => {
   const projectStore = useProjectStore();
   const message = useMessage();
   const scoringList = ref([]);
-  // 项目维度的完成度缓存：按缓存身份（namespace + epoch）隔离，避免同组件切换账号后复用上一身份结果
-  // key: `<identity.key>:<projectId>`；身份切换时整体清空旧身份条目
-  const completionRateCache = new Map();
-  let completionRateCacheIdentityKey = null;
+  let progressPage = null;
   const scoringOverview = ref({
     totalProjects: '0',
     ongoingProjects: '0',
@@ -103,50 +102,27 @@ export const useScoringList = () => {
     return null;
   };
 
-  const getCompletionRateCacheKey = (identity, projectId) => `${identity.key}:${projectId}`;
-
-  // 身份变化（切换账号/登出/重新登录）时清空页面局部完成度缓存，避免 B 复用 A 的计算结果
-  const syncCompletionRateCacheIdentity = (identity) => {
-    if (completionRateCacheIdentityKey !== identity.key) {
-      completionRateCache.clear();
-      completionRateCacheIdentityKey = identity.key;
-    }
-  };
-
   // 当列表缺少完成度字段时，按“已评分小组数 / 项目总小组数”兜底计算
-  const fetchCompletionRateByProjectId = async (projectId, requestIdentity) => {
-    const numericProjectId = Number(projectId);
-    if (!Number.isFinite(numericProjectId)) return '0%';
+  const fetchCompletionRateByProjectId = async (projectId, requestIdentity, completionRateCache) => {
+    const targetId = normalizeScoringId(projectId);
+    if (!targetId) return '0%';
     // 请求发起身份已不是当前身份：不读取、不回写上一身份的完成度缓存
     if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return '0%';
 
-    const cacheKey = getCompletionRateCacheKey(requestIdentity, numericProjectId);
+    const cacheKey = targetId;
     // 命中缓存则直接返回，避免重复并发请求
     if (completionRateCache.has(cacheKey)) {
       return completionRateCache.get(cacheKey);
     }
 
     try {
-      const [groupsResponse, recordsResponse] = await Promise.all([
-        getProjectGroups(numericProjectId),
-        ScoringApi.getProjectScoringRecds(numericProjectId, { page: 1, size: 100 }),
+      const [groupsResponse, records] = await Promise.all([
+        getProjectGroups(targetId),
+        loadScoringRecords(targetId, requestIdentity),
       ]);
 
       const groups = Array.isArray(groupsResponse?.data) ? groupsResponse.data : [];
-      const totalGroups = groups.length;
-      if (totalGroups === 0) {
-        // 在途期间切换账号/登出：结果不回写页面完成度缓存
-        if (isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) {
-          completionRateCache.set(cacheKey, '0%');
-        }
-        return '0%';
-      }
-
-      // 评分记录按 groupId 去重，确保一个小组重复打分只计一次完成
-      const recordList = Array.isArray(recordsResponse?.data?.list) ? recordsResponse.data.list : [];
-      const scoredGroupIds = new Set(recordList.map((item) => item?.groupId).filter((groupId) => Number.isFinite(Number(groupId))));
-      const completionPercent = (scoredGroupIds.size / totalGroups) * 100;
-      const computedRate = normalizePercent(completionPercent) || '0%';
+      const computedRate = scoringProgress(groups, records).percent;
       // 在途期间切换账号/登出：结果不回写页面完成度缓存（调用方身份校验会丢弃整次响应）
       if (isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) {
         completionRateCache.set(cacheKey, computedRate);
@@ -159,7 +135,7 @@ export const useScoringList = () => {
   };
 
   // 给当前页项目补齐 completionRate，保证表格列始终可展示
-  const enrichCompletionRates = async (projects = [], requestIdentity = resolveCacheIdentity()) => {
+  const enrichCompletionRates = async (projects, requestIdentity, completionRateCache) => {
     const mappedProjects = await Promise.all((projects || []).map(async (projectItem) => {
       const cachedRate = getCompletionRateFromProject(projectItem);
       if (cachedRate !== null) {
@@ -169,7 +145,7 @@ export const useScoringList = () => {
         };
       }
 
-      const completionRate = await fetchCompletionRateByProjectId(projectItem?.id, requestIdentity);
+      const completionRate = await fetchCompletionRateByProjectId(projectItem?.id, requestIdentity, completionRateCache);
       return {
         ...projectItem,
         completionRate,
@@ -210,22 +186,24 @@ export const useScoringList = () => {
     StartInit();
     // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得预热当前用户缓存
     const requestIdentity = resolveCacheIdentity();
-    syncCompletionRateCacheIdentity(requestIdentity);
+    const page = progressCacheForPage(progressPage, requestIdentity.key, params);
+    progressPage = page;
     try {
       disabled.value = true;
 
       const response = await projectApi.getAuthorizedProjectList(params)
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
-      console.log('use ScoringList', response.data)
+      if (page !== progressPage) return;
       const projectList = response.data.list || [];
-      const enrichedProjects = await enrichCompletionRates(projectList, requestIdentity);
+      const enrichedProjects = await enrichCompletionRates(projectList, requestIdentity, page.values);
+      if (page !== progressPage) return;
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_PROJECT_LIST_MESSAGE);
       scoringList.value = enrichedProjects;
       total.value = response.data.total || 0;
 
       // 仅在关键字段完整时预热缓存，避免把缺失字段的数据写进详情缓存
       scoringList.value.forEach((projectItem) => {
-        const hasProjectId = Number.isFinite(Number(projectItem?.id));
+        const hasProjectId = normalizeScoringId(projectItem?.id) !== null;
         const hasStandardId = normalizeScoringId(projectItem?.standardId) !== null;
         if (hasProjectId && hasStandardId) {
           projectStore.setProjectDetails(projectItem);

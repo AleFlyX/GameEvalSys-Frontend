@@ -26,6 +26,7 @@
 <script setup>
 import BaseCard from '@/components/common/data/BaseCard.vue';
 import { useRouter } from 'vue-router';
+import { normalizeScoringId } from '@/utils/scoringStandard';
 const props = defineProps({
   pendingTasks: {
     type: Array,
@@ -42,14 +43,16 @@ const props = defineProps({
 });
 
 const router = useRouter();
-const JumpToScoring = (groupId) => {
-  // 实现跳转到评分页面的逻辑
+const JumpToScoring = (target) => {
+  const projectId = normalizeScoringId(props.focusProjectId);
+  const groupId = normalizeScoringId(target);
+  if (!projectId || !groupId) return;
   router.push({
     name: 'projectScoring',
-    params: { projectId: Number(props.focusProjectId) || props.focusProjectId, },
+    params: { projectId },
     query: {
       projectName: props.focusProjectName,
-      groupId: groupId,
+      groupId,
       openModal: true,
     }
   });

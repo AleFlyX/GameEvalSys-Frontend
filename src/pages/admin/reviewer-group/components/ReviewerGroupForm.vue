@@ -116,7 +116,7 @@ const syncFormData = async (sourceData) => {
 
   initialSnapshot.value = JSON.stringify({
     ...normalizedData,
-    memberIds: [...normalizedData.memberIds].sort((a, b) => a - b)
+    memberIds: [...normalizedData.memberIds].sort()
   });
 };
 
@@ -134,7 +134,7 @@ const removeSelectedMember = (userId) => {
 const dataChanged = computed(() => {
   const currentSnapshot = JSON.stringify({
     ...formData.value,
-    memberIds: [...formData.value.memberIds].sort((a, b) => a - b)
+    memberIds: [...formData.value.memberIds].sort()
   });
   return currentSnapshot !== initialSnapshot.value;
 });

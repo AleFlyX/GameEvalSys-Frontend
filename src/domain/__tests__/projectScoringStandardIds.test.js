@@ -39,3 +39,31 @@ it.each([
     disposePinia(pinia);
   }
 });
+
+it('从任务列表跳转与预热时使用同一个完整的项目 ID', async () => {
+  const pinia = createPinia();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/scoring/:projectId', component: { render: () => null } }],
+  });
+  const app = createSSRApp({ render: () => null }).use(pinia).use(router);
+  const projectStore = useProjectStore(pinia);
+  const scoreStore = useScoreStore(pinia);
+  const projectId = '9007199254740993';
+  for (const id of ['9007199254740992', projectId]) {
+    projectStore.setProjectDetails({ id, name: '互评', standardId: id });
+    scoreStore.setScoreStdCache(id, { id });
+  }
+  const fetchProject = vi.spyOn(projectStore, 'fetchProjectDetails');
+  try {
+    const { handleStartScoring } = app.runWithContext(useHandleInteract);
+    await handleStartScoring({ id: projectId, name: '互评' });
+    await router.isReady();
+    expect(router.currentRoute.value.path).toBe('/scoring/' + projectId);
+    expect(fetchProject.mock.calls).toEqual([[projectId]]);
+    expect((await fetchProject.mock.results[0].value).standardId).toBe(projectId);
+  } finally {
+    fetchProject.mockRestore();
+    disposePinia(pinia);
+  }
+});

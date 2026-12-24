@@ -1,8 +1,11 @@
+import { normalizeScoringId } from '@/utils/scoringStandard';
+import { loadScoringRecords } from '@/pages/normal/scoring/loadScoringRecords';
+import { scoringProgress } from '@/domain/scoring/peerProgress';
 import { ref } from 'vue';
 import { ElMessage } from 'element-plus';
 
 import { getProjectGroups } from '@/api/project-group';
-import { getProjectScoringRecds, ScoringApi } from '@/api/scoring';
+import { ScoringApi } from '@/api/scoring';
 import { isSessionSupersededError } from '@/domain/auth/session';
 import {
   assertSameCacheIdentity,
@@ -30,7 +33,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
   const scoringStdDetails = ref({});
   const totalScore = ref(0);
 
-  const groupIds = ref([]);
+  const groupIds = ref(new Set());
   const scoredGroups = ref([]);
 
   const resetScoreDetails = () => {
@@ -56,10 +59,10 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
   };
 
   const syncGroupScoreStatus = () => {
-    const scoredGroupIds = new Set(scoredGroups.value.map((item) => item.groupId));
+    const scoredGroupIds = scoringProgress(groupList.value, scoredGroups.value).scored;
     groupList.value = groupList.value.map((group) => ({
       ...group,
-      scoreStatus: scoredGroupIds.has(group.id) ? 'scored' : 'not_scored',
+      scoreStatus: scoredGroupIds.has(normalizeScoringId(group.id)) ? 'scored' : 'not_scored',
     }));
   };
 
@@ -81,10 +84,9 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得写入当前缓存
     const requestIdentity = resolveCacheIdentity();
     try {
-      const response = await getProjectScoringRecds(projectId.value, { page: 1, size: 100 });
+      const recordList = await loadScoringRecords(projectId.value, requestIdentity);
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_RECORD_MESSAGE);
-      const recordList = response?.data?.list || [];
-      scoredGroups.value = recordList.filter((item) => groupIds.value.includes(item.groupId));
+      scoredGroups.value = recordList.filter((item) => groupIds.value.has(normalizeScoringId(item.groupId)));
 
       syncGroupScoreStatus();
       warmupScoringRecordsCache();
@@ -111,7 +113,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
         scoreStatus: 'not_scored',
         lastScore: null,
       }));
-      groupIds.value = response.data.map((group) => group.id);
+      groupIds.value = new Set(response.data.map((group) => normalizeScoringId(group.id)).filter(Boolean));
 
       await fetchScoringRecords();
     } catch (error) {
@@ -132,8 +134,8 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     selectedGroup.value = row;
     resetScoreDetails();
 
-    const currentProjectId = Number(row.projectId || projectId.value);
-    const currentGroupId = Number(row.id);
+    const currentProjectId = normalizeScoringId(row.projectId || projectId.value);
+    const currentGroupId = normalizeScoringId(row.id);
     // 捕获发起查看请求时的缓存身份（含 session epoch）；晚到的旧会话响应不得回写缓存
     const requestIdentity = resolveCacheIdentity();
 

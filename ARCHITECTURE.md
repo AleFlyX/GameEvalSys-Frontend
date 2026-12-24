@@ -348,6 +348,10 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ### 7.2 评分与项目缓存（L1 内存 Map + L2 localStorage）
 
+**学生互评**　评审团用于选人。教师在项目编辑页的「学生互评」标签中读取已保存的评分人与作品组，逐人或批量指定一个所属组或「仅评审」。`GET/PUT /projects/{id}/peer-roster` 使用完整名单和字符串版本号。未分配不能保存。首次保存后固定参与人和作品组集合，首份评分后锁定分配。名单只保存在当前页面内存，切换身份或项目会清理。
+
+学生端以服务端返回的项目小组为可评范围。普通项目和仅评审者评全部组，互评成员评其余组。首页、项目卡和任务页按字符串组 ID 去重，逐页取回个人记录并与目标取交集，零分也算完成。前端过滤和缓存均不承担授权。评分页面无需 AI。
+
 **`scoreStore`（`src/stores/modules/scoreStore.js`）**
 
 - L1：`scoreStdsCache`（`stdId -> { data, fetchedAt, expiredAt }`）与 `scoringRecordsCache`（`projectId:groupId -> { data, fetchedAt, expiredAt }`）；`scoreStdRequestMap` 做同 key 请求去重。

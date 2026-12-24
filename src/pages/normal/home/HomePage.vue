@@ -78,7 +78,10 @@ import { useRouter } from 'vue-router';
 
 import { projectApi } from '@/api/project';
 import { projectGroupApi } from '@/api/project-group';
-import { ScoringApi } from '@/api/scoring';
+import { normalizeScoringId } from '@/utils/scoringStandard';
+import { loadScoringRecords } from '@/pages/normal/scoring/loadScoringRecords';
+import { scoringProgress } from '@/domain/scoring/peerProgress';
+import { assertSameCacheIdentity, resolveCacheIdentity } from '@/domain/cache/userCacheScope';
 import { useMessage } from '@/composables/useMessage';
 import { useUserStore } from '@/stores/modules/userStore';
 import { useLoading } from '@/composables/useLoading';
@@ -109,7 +112,6 @@ const dashboardStats = reactive({
 });
 
 const PROJECT_PAGE_SIZE = 100;          // 项目列表分页大小
-const SCORE_RECORD_PAGE_SIZE = 200;     // 评分记录分页大小
 const roleSet = ['super_admin', 'admin', 'scorer'];  // 拥有评分权限的角色集合
 
 const name = computed(() => {
@@ -308,7 +310,7 @@ const buildTrendPoints = (records) => {
  */
 const buildPendingTasks = (groups, scoredGroupIdSet, project) => {
   const deadline = project?.endDate ? `截止：${project.endDate}` : '截止时间待定';
-  const pendingGroups = groups.filter((group) => !scoredGroupIdSet.has(Number(group?.id)));
+  const pendingGroups = groups.filter((group) => !scoredGroupIdSet.has(normalizeScoringId(group?.id)));
 
   return pendingGroups.slice(0, 6).map((group) => ({
     id: group.id,
@@ -350,19 +352,16 @@ const fetchProjectDetailData = async (project) => {
 
   focusProjectName.value = project.name || `项目#${project.id}`;
   focusProjectId.value = project.id;
-  const [groupResponse, recordResponse] = await Promise.all([
+  const identity = resolveCacheIdentity();
+  const [groupResponse, records] = await Promise.all([
     projectGroupApi.getProjectGroups(project.id),
-    ScoringApi.getProjectScoringRecds(project.id, { page: 1, size: SCORE_RECORD_PAGE_SIZE }),
+    loadScoringRecords(project.id, identity),
   ]);
 
   const groupList = Array.isArray(groupResponse?.data) ? groupResponse.data : [];
-  const records = Array.isArray(recordResponse?.data?.list) ? recordResponse.data.list : [];
-
-  const scoredGroupIdSet = new Set(
-    records.map((item) => Number(item?.groupId)).filter((id) => Number.isFinite(id)),
-  );
-
-  dashboardStats.pendingGroups = Math.max(groupList.length - scoredGroupIdSet.size, 0);
+  assertSameCacheIdentity(identity, '会话已变更，忽略过期的待评任务');
+  const { scored: scoredGroupIdSet, pending } = scoringProgress(groupList, records);
+  dashboardStats.pendingGroups = pending;
   trendPoints.value = buildTrendPoints(records);
   pendingTasks.value = buildPendingTasks(groupList, scoredGroupIdSet, project);
 };

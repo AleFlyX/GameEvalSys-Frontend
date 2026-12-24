@@ -6,7 +6,7 @@
       <el-select v-model="selectedMemberId" filterable remote reserve-keyword placeholder="搜索并选择成员"
         :remote-method="remoteSearchUsers" :loading="usersLoading" clearable style="width: 300px;">
         <el-option v-for="user in usersOptions" :key="user.id" :label="user.name" :value="user.id"
-          :disabled="reviewerGroupMembers.some(m => m.id === user.id)">
+          :disabled="reviewerGroupMembers.some(m => String(m.id) === String(user.id))">
           <span style="float: left">{{ user.name }}</span>
           <span style="float: right; color: var(--el-text-color-secondary); font-size: 13px">
             {{ user.role }}
@@ -176,7 +176,7 @@ const handleAddMember = async () => {
   }
 
   // 检查是否已经在列表中
-  if (reviewerGroupMembers.value.some(m => m.id === selectedMemberId.value)) {
+  if (reviewerGroupMembers.value.some(m => String(m.id) === String(selectedMemberId.value))) {
     ElMessage.warning('该成员已在列表中');
     selectedMemberId.value = null;
     return;
@@ -186,7 +186,7 @@ const handleAddMember = async () => {
   reviewerGroupMembers.value.push(selectedUser);
 
   // 更新父组件数据
-  emits('update:scorerIds', reviewerGroupMembers.value.map(item => item.id));
+  emits('update:scorerIds', reviewerGroupMembers.value.map(item => String(item.id)));
   emits('successNotice', '添加 ' + selectedUser.name + ' 成功');
   emits('edited', { edited: true, cache: reviewerGroupMembers.value });
 
@@ -202,7 +202,7 @@ const handleMemberSelectionChange = (selection) => {
 const removeMembersByIds = (targetIds) => {
   const targetIdSet = new Set(targetIds);
   const filteredScorers = reviewerGroupMembers.value.filter(item => !targetIdSet.has(item.id));
-  const filteredScorerIds = filteredScorers.map(item => item.id);
+  const filteredScorerIds = filteredScorers.map(item => String(item.id));
   reviewerGroupMembers.value = filteredScorers;
   selectedMembers.value = [];
   reviewerTableRef.value?.clearSelection();

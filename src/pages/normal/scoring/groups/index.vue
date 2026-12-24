@@ -78,6 +78,7 @@
 </template>
 
 <script setup>
+import { normalizeScoringId } from '@/utils/scoringStandard';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ArrowLeft } from '@element-plus/icons-vue';
@@ -146,7 +147,7 @@ const currentSectionDescription = computed(() => (
 const openRouteModalIfNeeded = () => {
   if (hasOpenedRouteModal.value || !openModalFromRoute.value || !groupId.value) return;
 
-  const targetGroup = groupList.value.find((group) => Number(group.id) === Number(groupId.value));
+  const targetGroup = groupList.value.find((group) => normalizeScoringId(group.id) === groupId.value);
   if (!targetGroup) return;
 
   hasOpenedRouteModal.value = true;
