@@ -7,6 +7,9 @@
       <el-button v-if="aiReportDrawer?.enabled" @click="aiReportDrawer.open()">
         AI 统计报告
       </el-button>
+      <el-button v-if="submissionReviewDrawer?.enabled" @click="submissionReviewDrawer.open()">
+        截止后复核
+      </el-button>
       <el-button type="primary" @click="handleExport(true)" :loading="exporting">
         <el-icon>
           <Download />
@@ -123,6 +126,8 @@
     </div>
 
     <AiReportDrawer ref="aiReportDrawer" :project-id="projectId || ''" :is-admin="userStore.isAdmin" />
+    <SubmissionReviewDrawer ref="submissionReviewDrawer" :project-id="projectId || ''"
+      :can-manage="userStore.isAdmin" />
     <GroupIndicatorScoreModal :visible="groupScoreModalVisible" :selected-group="selectedGroup"
       :loading="groupIndicatorScoreLoading" :indicator-scores="groupIndicatorScores" :max-score-map="maxScores"
       @update:visible="groupScoreModalVisible = $event" />
@@ -145,6 +150,7 @@ import {
 import { getProjectDetail } from "@/api/project";
 import { useUserStore } from "@/stores/modules/userStore";
 import AiReportDrawer from "./components/AiReportDrawer.vue";
+import SubmissionReviewDrawer from "./components/SubmissionReviewDrawer.vue";
 import { useScoreStore } from "@/stores/modules/scoreStore";
 import GroupIndicatorScoreModal from "./components/GroupIndicatorScoreModal.vue";
 import { getIndicatorsFromStandard } from "@/utils/scoringStandard";
@@ -160,6 +166,7 @@ const route = useRoute();
 const scoreStore = useScoreStore();
 const userStore = useUserStore();
 const aiReportDrawer = ref(null);
+const submissionReviewDrawer = ref(null);
 
 // ==================== 数据定义 ====================
 const projectId = computed(() => route.params.projectId);
