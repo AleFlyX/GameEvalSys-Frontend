@@ -120,8 +120,9 @@ export function setRouter(r) {
  *      不触发刷新、不清理会话（/auth/login 的 code=401 不能当成会话过期）。
  *    - `/auth/refresh` 走 raw refreshClient，不经过本响应拦截器；doRefreshToken 自行校验业务 code 与 token，
  *      任何非 200 业务码（含 code=401）都按刷新失败处理 → 清理会话并提示重登；
- *      但若该失败属于已退出/已切换会话的旧刷新（epoch 或 sid 已变化），则转为 SESSION_SUPERSEDED 丢弃，
- *      不清理、不提示，避免误伤另一标签已登录的新会话。
+ *      但若该失败属于已退出/已切换会话的旧刷新（epoch 或 sid 已变化），或同会话 token 已被其他标签轮换
+ *      （epoch/sid 未变但发起刷新时的 token 已变化），则转为 SESSION_SUPERSEDED 丢弃，不清理、不提示，
+ *      避免误伤另一标签已登录或刚轮换 token 的会话。
  * 3. /auth/me 的失败由 userStore 的 profile 状态机处理：401 清会话；业务/网络错误保留 token 并标记 failed。
  */
 
@@ -253,7 +254,8 @@ async function doRefreshToken() {
   } catch (error) {
     if (isSessionSupersededError(error)) throw error;
     // 退出/切换会话后晚到的刷新失败（缺 sid、业务非 200、HTTP/网络/超时等）同样按
-    // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话
+    // SESSION_SUPERSEDED 丢弃，避免调用方按“刷新失败”清理并误伤已登录的新会话；
+    // 同会话 token 被其他标签轮换（epoch/sid 不变）的失败由 startRefreshAttempt 在清理前比对 token 处理
     if (isSessionChanged()) {
       const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
       if (error && typeof error === "object" && error.requestId) {
@@ -267,22 +269,27 @@ async function doRefreshToken() {
 
 /**
  * 发起一次刷新尝试（单飞共享）：
- * - 记录尝试开始时的会话代际与 sid
+ * - 记录尝试开始时的会话代际、sid 与 token
  * - 刷新失败时在清理/提示前再次核对会话：若期间已退出/切换会话（例如另一标签退出并登录新会话，
- *   或失败处理间隙会话发生切换），旧刷新失败转为 SESSION_SUPERSEDED 丢弃，不清理、不提示
+ *   或失败处理间隙会话发生切换），或同会话 token 已被其他标签轮换（epoch/sid 未变但 token 已变化），
+ *   旧刷新失败转为 SESSION_SUPERSEDED 丢弃，不清理、不提示
  * - 非过期失败才清理会话并提示重新登录（同一刷新尝试只处理一次，避免并发等待者重复清理）
  * @returns {Promise<string>} 新的 access token
  */
 function startRefreshAttempt() {
   const epoch = getSessionEpoch();
   const sid = readSid();
+  // 刷新发起时的 token：用于识别同会话内被其他标签轮换后晚到的旧刷新失败
+  const token = readToken();
   let promise;
   promise = (async () => {
     try {
       return await doRefreshToken();
     } catch (refreshError) {
       if (isSessionSupersededError(refreshError)) throw refreshError;
-      if (getSessionEpoch() !== epoch || readSid() !== sid) {
+      // 退出/切换会话（epoch 或 sid 变化），或同会话 token 已被其他标签轮换
+      // （epoch/sid 不变但 token 已变化）：旧刷新失败按 SESSION_SUPERSEDED 丢弃，不清理、不提示
+      if (getSessionEpoch() !== epoch || readSid() !== sid || readToken() !== token) {
         const supersededError = createSessionSupersededError("会话已变更，忽略过期的刷新失败");
         if (refreshError && typeof refreshError === "object" && refreshError.requestId) {
           supersededError.requestId = refreshError.requestId;
@@ -310,7 +317,7 @@ function startRefreshAttempt() {
  * - 会话已退出/切换/其他请求已刷新 → 直接重试一次（仅同会话 token 轮换）或静默丢弃
  * - login/logout/refresh 跳过刷新
  * - 其余 401：并发共享一次刷新；成功后重试原请求一次；失败时在刷新尝试内按会话代际/sid 校验，
- *   过期失败按 SESSION_SUPERSEDED 丢弃，其余统一清理 + 提示重新登录
+ *   并比对发起刷新时的 token（同会话跨标签轮换），过期失败按 SESSION_SUPERSEDED 丢弃，其余统一清理 + 提示重新登录
  * @param {Error} error
  * @returns {Promise<any>}
  */

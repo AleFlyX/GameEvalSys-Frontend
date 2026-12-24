@@ -88,7 +88,7 @@
 - 401 由 HTTP 状态驱动：受保护接口 HTTP 401 → 并发共享同一 `refreshPromise`（按会话 epoch 区分）→ `refreshClient.post("/auth/refresh", { sid })`（`withCredentials: true` 携带 HttpOnly refresh Cookie）→ 成功后校验 epoch+sid、`updateSession` 同步 localStorage/Store，再用新 token 重试原请求一次（`_retry` 最多一次）；失败 → `clearSession`（认证 key/Store/动态路由与菜单缓存）+ 提示重新登录。
 - **后端 B05 刷新契约**：刷新成功后**旧 access token 立即失效**（服务端拉黑旧 `accessJti`），前端必须用新 token 替换本地存储后再发业务请求；刷新失败返回 **HTTP 200 + 业务 `code=401`**（清除 refresh Cookie），`/auth/refresh` 走 raw `refreshClient`，由 `doRefreshToken` 自行判业务码并按刷新失败处理。
 - 跳过自动刷新：`/auth/login`（401 仅提示登录失败）、`/auth/logout`（401 清会话不提示）、`/auth/refresh`（经 service 误发时清理并提示）。
-- 退出/切换会话后的晚到 401 或刷新响应通过 epoch/sid 识别（`SESSION_SUPERSEDED`）：不写回旧会话、不提示；同一会话内 token 已被其他请求/标签页轮换时，用当前 token 重试一次。
+- 退出/切换会话后的晚到 401 或刷新响应通过 epoch/sid 识别（`SESSION_SUPERSEDED`）：不写回旧会话、不提示；同一会话内 token 已被其他请求/标签页轮换时，新请求用当前 token 重试一次，而发起于轮换前、晚到失败的旧刷新同样按 `SESSION_SUPERSEDED` 丢弃（不清理新 token、不提示）。
 - HTTP 200 且业务 `code !== 200`（含登录密码错误的 `code=401`）按业务错误提示并 reject，不触发刷新/清理。
 - 多标签：`session.js` 监听 `storage`；外部退出清空 Store/权限/profile 并清理动态路由与菜单缓存；外部登录/切换/token 轮换同步会话并把 profile 置 `idle`（不自动请求 `/auth/me`）。
 
