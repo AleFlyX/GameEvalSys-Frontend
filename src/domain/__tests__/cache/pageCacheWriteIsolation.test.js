@@ -739,5 +739,172 @@ describe('页面直连 API 写入缓存前的身份校验（G05 / Issue #22）',
       expect(String(messageMock.error.mock.calls[0][0])).toContain('获取项目列表失败');
       errorSpy.mockRestore();
     });
+
+    it('概览请求在途时切换账号：A 的成功响应不覆盖 B 的概览', async () => {
+      loginAs(1);
+      const { handleRefresh, scoringOverview } = useScoringList();
+
+      // A 的概览请求挂起；项目列表正常返回
+      const overviewStarted = deferred();
+      const overviewGate = deferred();
+      scoringApiMock.getScoringOverview
+        .mockImplementationOnce(() => {
+          overviewStarted.resolve();
+          return overviewGate.promise;
+        })
+        .mockResolvedValueOnce({
+          data: {
+            totalProjects: 2,
+            ongoingProjects: 2,
+            completedProjects: 0,
+            pendingProjects: 0,
+          },
+        });
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: { list: [], total: 0 },
+      });
+
+      handleRefresh();
+      await overviewStarted.promise;
+
+      // A 的概览请求在途时切换到 B，B 刷新得到自己的概览
+      loginAs(2);
+      handleRefresh();
+      await flushTimers();
+
+      expect(scoringOverview.value).toEqual({
+        totalProjects: '2',
+        ongoingProjects: '2',
+        completedProjects: '0',
+        pendingProjects: '0',
+      });
+
+      // A 的旧身份概览响应晚到：不得覆盖 B 的概览
+      overviewGate.resolve({
+        data: {
+          totalProjects: 9,
+          ongoingProjects: 9,
+          completedProjects: 9,
+          pendingProjects: 9,
+        },
+      });
+      await flushTimers();
+
+      expect(scoringOverview.value).toEqual({
+        totalProjects: '2',
+        ongoingProjects: '2',
+        completedProjects: '0',
+        pendingProjects: '0',
+      });
+      expect(messageMock.error).not.toHaveBeenCalled();
+    });
+
+    it('概览请求在途时切换账号并 500 失败：旧身份失败不提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh } = useScoringList();
+
+      const overviewStarted = deferred();
+      const overviewGate = deferred();
+      scoringApiMock.getScoringOverview.mockImplementationOnce(() => {
+        overviewStarted.resolve();
+        return overviewGate.promise;
+      });
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: { list: [], total: 0 },
+      });
+
+      handleRefresh();
+      await overviewStarted.promise;
+
+      loginAs(2);
+      overviewGate.reject(new Error('Request failed with status code 500'));
+      await flushTimers();
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('概览请求在途时切换账号并网络失败：旧身份失败不提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh } = useScoringList();
+
+      const overviewStarted = deferred();
+      const overviewGate = deferred();
+      scoringApiMock.getScoringOverview.mockImplementationOnce(() => {
+        overviewStarted.resolve();
+        return overviewGate.promise;
+      });
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: { list: [], total: 0 },
+      });
+
+      handleRefresh();
+      await overviewStarted.promise;
+
+      loginAs(2);
+      overviewGate.reject(new Error('Network Error'));
+      await flushTimers();
+
+      expect(messageMock.error).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('概览正常同身份成功：响应回写当前概览', async () => {
+      loginAs(1);
+      const { handleRefresh, scoringOverview } = useScoringList();
+
+      scoringApiMock.getScoringOverview.mockResolvedValueOnce({
+        data: {
+          totalProjects: 12,
+          ongoingProjects: 3,
+          completedProjects: 5,
+          pendingProjects: 4,
+        },
+      });
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: { list: [], total: 0 },
+      });
+
+      handleRefresh();
+      await flushTimers();
+
+      expect(scoringOverview.value).toEqual({
+        totalProjects: '12',
+        ongoingProjects: '3',
+        completedProjects: '5',
+        pendingProjects: '4',
+      });
+      expect(messageMock.error).not.toHaveBeenCalled();
+    });
+
+    it('概览正常同身份失败：仍提示错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loginAs(1);
+      const { handleRefresh, scoringOverview } = useScoringList();
+
+      scoringApiMock.getScoringOverview.mockRejectedValueOnce(
+        new Error('Request failed with status code 500'),
+      );
+      projectApiMock.getAuthorizedProjectList.mockResolvedValue({
+        data: { list: [], total: 0 },
+      });
+
+      handleRefresh();
+      await flushTimers();
+
+      expect(messageMock.error).toHaveBeenCalledTimes(1);
+      expect(String(messageMock.error.mock.calls[0][0])).toContain('获取打分概览失败');
+      expect(scoringOverview.value).toEqual({
+        totalProjects: '0',
+        ongoingProjects: '0',
+        completedProjects: '0',
+        pendingProjects: '0',
+      });
+      errorSpy.mockRestore();
+    });
   });
 });

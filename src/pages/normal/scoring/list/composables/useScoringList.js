@@ -14,6 +14,7 @@ import {
 } from '@/domain/cache/userCacheScope';
 
 const SUPERSEDED_PROJECT_LIST_MESSAGE = '会话已变更，忽略过期的项目列表响应';
+const SUPERSEDED_SCORING_OVERVIEW_MESSAGE = '会话已变更，忽略过期的打分概览响应';
 
 /**
  * 获取数据、分页操作
@@ -179,8 +180,12 @@ export const useScoringList = () => {
 
   // 获取打分概览统计数据
   const fetchScoringOverview = async () => {
+    // 捕获请求发起时的缓存身份（含 session epoch）；旧身份的概览响应不得覆盖当前身份概览
+    const requestIdentity = resolveCacheIdentity();
     try {
       const response = await ScoringApi.getScoringOverview();
+      // 在途期间切换账号/登出：先校验发起身份，再决定是否写回当前页面的概览
+      assertSameCacheIdentity(requestIdentity, SUPERSEDED_SCORING_OVERVIEW_MESSAGE);
       if (response.data) {
         scoringOverview.value = {
           totalProjects: String(response.data.totalProjects || 0),
@@ -190,6 +195,10 @@ export const useScoringList = () => {
         };
       }
     } catch (error) {
+      // 旧会话响应直接丢弃：不提示、不覆盖当前身份概览
+      if (isSessionSupersededError(error)) return;
+      // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
+      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
       message.error('获取打分概览失败: ' + error);
       console.error('Error fetching scoring overview:', error);
     }
