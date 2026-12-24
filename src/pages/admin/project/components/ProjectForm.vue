@@ -23,7 +23,7 @@
           :editable="false" />
       </el-form-item>
 
-      <el-form-item label="打分标准" prop="standardId" @click="showInfo($refs)" ref="scoringStdRef">
+      <el-form-item label="打分标准" :prop="editMode ? undefined : 'standardId'" @click="showInfo($refs)" ref="scoringStdRef">
         <el-select ref="scoringStdSelectRef" v-model="selectedStandardId" filterable placeholder="选择打分标准"
           :disabled="editMode" :clearable="!editMode" :loading="loadingScoringStd" remote
           :remote-method="getScoringStdList" debounce="300" remote-show-suffix :prefix-icon="Search"

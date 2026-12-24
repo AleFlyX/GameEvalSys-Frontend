@@ -160,11 +160,12 @@ async function handleConfirm() {
       await ScoringApi.createScoringStandards(formData);
     } else {
       await ScoringApi.updateScoringStandards(current.standardId, formData);
-      if (current.isSessionCurrent()) scoreStore.clearScoreStdCache(current.standardId);
     }
+    if (!current.isSessionCurrent()) return;
+    if (!current.addMode) scoreStore.clearScoreStdCache(current.standardId);
+    emits('refresh', true);
     if (!current.isCurrent()) return;
     ElMessage.success(`打分标准${actionName}成功`);
-    emits('refresh', true);
     handleClose();
   } catch (err) {
     if (current.isCurrent()) ElMessage.error(`${actionName}失败：${err.message || err}`);

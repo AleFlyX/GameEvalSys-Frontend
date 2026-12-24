@@ -122,11 +122,13 @@ function mount(initial = {}) {
 
 function mountOperation(initial = {}) {
   const state = reactive({ visible: true, addMode: true, ...initial });
+  const refresh = vi.fn();
   const view = mountView(() => h(ScoringStdOperation, {
     ...state,
     'onUpdate:visible': (visible) => { state.visible = visible; },
+    onRefresh: refresh,
   }));
-  return { ...view, state };
+  return { ...view, state, refresh };
 }
 
 async function enterManualStandard(view) {
@@ -230,6 +232,39 @@ describe('评分标准草稿面板', () => {
     expect(view.form.value.getPayload().categories).toEqual(detail.categories);
   });
 
+  it('取消重设保留已有分档，增删保持覆盖范围和二至五档限制', async () => {
+    const detail = draft().draft;
+    const view = mount({ addMode: false, initData: detail });
+    const levels = () => view.form.value.getPayload().categories[0].indicators[0].rubricLevels;
+    const bounds = () => levels().map(({ minScore, maxScore }) => [minScore, maxScore]);
+
+    confirm.mockRejectedValueOnce('cancel');
+    view.click('重设分档');
+    await settle();
+    expect(levels()).toEqual(detail.categories[0].indicators[0].rubricLevels);
+    expect(text(view.root)).not.toContain('删除本档');
+
+    view.click('添加分档');
+    await settle();
+    expect(bounds()).toEqual([[0, 12], [13, 46], [47, 80]]);
+    view.click('添加分档');
+    await settle();
+    view.click('添加分档');
+    await settle();
+    expect(bounds()).toEqual([[0, 12], [13, 29], [30, 46], [47, 63], [64, 80]]);
+    expect(text(view.root)).not.toContain('添加分档');
+
+    view.click('删除本档');
+    await settle();
+    expect(bounds()).toEqual([[0, 29], [30, 46], [47, 63], [64, 80]]);
+    view.click('删除本档');
+    await settle();
+    view.click('删除本档');
+    await settle();
+    expect(bounds()).toEqual([[0, 63], [64, 80]]);
+    expect(text(view.root)).not.toContain('删除本档');
+  });
+
   it('调整差异需接受，二次失败保留已接受版本，切换会话会丢弃迟到结果', async () => {
     const view = mount();
     await beginGeneration(view);
@@ -290,6 +325,22 @@ describe('评分标准草稿面板', () => {
     generationForm.props.onSubmit?.(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(view.value('打分标准名称')).toBe('仍在编辑');
+  });
+
+  it('在主表单按回车时阻止浏览器导航，保留手工输入和草稿预览', async () => {
+    const view = mount();
+    view.input('打分标准名称', '仍在编辑');
+    await beginGeneration(view);
+    view.requests[0].resolve(draft());
+    await settle();
+
+    const mainForm = findAll(view.root, (node) => node.tag === 'el-form' &&
+      findAll(node, (child) => child.props.placeholder === '打分标准名称').length > 0)[0];
+    const event = { preventDefault: vi.fn() };
+    mainForm.props.onSubmit?.(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(view.value('打分标准名称')).toBe('仍在编辑');
+    expect(text(view.root)).toContain('合成草稿');
   });
 });
 
@@ -375,5 +426,51 @@ describe('评分标准窗口与真实请求入口', () => {
     expect(creates()).toHaveLength(2);
     expect(creates()[1].data).toBe(creates()[0].data);
     expect(messageSuccess).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { scenario: '关闭', reopen: false, switchAccount: false, refreshCount: 1 },
+    { scenario: '关闭后重开并轮换 token', reopen: true, switchAccount: false, refreshCount: 1 },
+    { scenario: '关闭后切换账号再重开', reopen: true, switchAccount: true, refreshCount: 0 },
+  ])('已发出的保存成功时处理$scenario', async ({ reopen, switchAccount, refreshCount }) => {
+    let completeSave;
+    transport.mockImplementation((config) => {
+      if (config.method === 'post' && config.url === '/scoring-standards') {
+        return new Promise((resolve) => {
+          completeSave = () => resolve({ config, status: 200, data: { code: 200, data: null } });
+        });
+      }
+      return Promise.resolve({ config, status: 200, data: { code: 200, data: { rubricDraft: false } } });
+    });
+    const view = mountOperation();
+    await settle();
+    await enterManualStandard(view);
+
+    view.click('确认');
+    view.click('取消');
+    await settle();
+    expect(completeSave).toBeTypeOf('function');
+    expect(view.state.visible).toBe(false);
+
+    if (switchAccount) {
+      startSession({ token: 'other-account', sid: 'other-session', userInfo: { id: '9007199254740993' } });
+    } else if (reopen) {
+      localStorage.setItem(ACCESS_TOKEN_KEY, 'synthetic-rotated');
+      expect(syncSessionFromStorage().tokenChanged).toBe(true);
+    }
+    if (reopen) {
+      view.state.visible = true;
+      await settle();
+      view.input('打分标准名称', '新窗口');
+      await settle();
+    }
+
+    completeSave();
+    await settle();
+    expect(view.refresh).toHaveBeenCalledTimes(refreshCount);
+    expect(view.state.visible).toBe(reopen);
+    if (reopen) expect(view.value('打分标准名称')).toBe('新窗口');
+    expect(messageSuccess).not.toHaveBeenCalled();
+    expect(messageError).not.toHaveBeenCalled();
   });
 });

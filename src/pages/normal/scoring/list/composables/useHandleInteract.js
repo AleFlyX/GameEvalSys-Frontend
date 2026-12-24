@@ -3,6 +3,7 @@ import { useRouter } from 'vue-router';
 import { useProjectStore } from '@/stores/modules/projectStore';
 import { useScoreStore } from '@/stores/modules/scoreStore';
 import { useLoading } from '@/composables/useLoading';
+import { normalizeScoringId } from '@/utils/scoringStandard';
 
 /**
  *  业务组件调用，处理业务组件所需组件数据
@@ -26,9 +27,9 @@ export const useHandleInteract = () => {
 
     // 先发起项目详情请求（命中缓存则会直接返回）
     const projectRequest = projectStore.fetchProjectDetails(projectId);
-    const rowStandardId = Number(projectRow?.standardId);
+    const rowStandardId = normalizeScoringId(projectRow?.standardId);
 
-    if (Number.isFinite(rowStandardId) && rowStandardId > 0) {
+    if (rowStandardId) {
       // 列表行自带标准ID时可并行预取，缩短总等待时间
       await Promise.all([
         projectRequest,
@@ -38,8 +39,8 @@ export const useHandleInteract = () => {
     }
 
     const projectDetail = await projectRequest;
-    const standardId = Number(projectDetail?.standardId);
-    if (Number.isFinite(standardId) && standardId > 0) {
+    const standardId = normalizeScoringId(projectDetail?.standardId);
+    if (standardId) {
       // 行里没有 standardId 时，退化为“详情 -> 标准”串行获取
       await scoreStore.fetchScoreStandard(standardId);
     }

@@ -2,7 +2,7 @@
   <div class="scoring-std-form">
     <AiRubricPanel v-if="addMode && aiEnabled" :is-current="isCurrent" :apply-draft="applyDraft" :submitting="submitting"
       @request-draft="$emit('request-draft', $event)" />
-    <el-form :model="formData" :disabled="!canEdit" status-icon label-width="140px">
+    <el-form :model="formData" :disabled="!canEdit" status-icon label-width="140px" @submit.prevent>
       <el-form-item prop="name" label="打分标准名">
         <el-input v-model="formData.name" placeholder="打分标准名称" maxlength="30" :count-graphemes="countRubricCharacters" />
       </el-form-item>
