@@ -86,6 +86,23 @@ describe('用户缓存作用域与 store 隔离（G05 / Issue #22）', () => {
     userApiMock.getMe.mockReset();
   });
 
+  it('不同项目与作品组的缓存不能串分', () => {
+    loginAs(1);
+    const a = '9007199254740992';
+    const b = '9007199254740993';
+    const projects = useProjectStore();
+    projects.setProjectDetails({ id: a, name: '甲' });
+    projects.setProjectDetails({ id: b, name: '乙' });
+    expect(projects.getProjectDetails(a)?.name).toBe('甲');
+    expect(projects.getProjectDetails(b)?.name).toBe('乙');
+    const scores = useScoreStore();
+    scores.setScoringRecordsCache(a, a, { totalScore: 0 });
+    scores.setScoringRecordsCache(a, b, { totalScore: 97 });
+    expect(scores.getScoringRecordsCache(a, a)?.totalScore).toBe(0);
+    expect(scores.getScoringRecordsCache(a, b)?.totalScore).toBe(97);
+    expect(scores.getScoringRecordsCache(b, b)).toBeNull();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     __resetSessionForTests();

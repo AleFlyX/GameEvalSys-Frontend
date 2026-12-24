@@ -30,14 +30,9 @@ export const useScoreStore = defineStore("scoreStore", () => {
   let currentScoreStdStorageKey = "";
   let currentScoreRecordStorageKey = "";
 
-  const normalizeId = (id) => {
-    const normalizedId = Number(id);
-    return Number.isFinite(normalizedId) && normalizedId > 0 ? normalizedId : null;
-  };
-
   const makeRecordKey = (projectId, groupId) => {
-    const pId = normalizeId(projectId);
-    const gId = normalizeId(groupId);
+    const pId = normalizeScoringId(projectId);
+    const gId = normalizeScoringId(groupId);
     if (!pId || !gId) return null;
     return `${pId}:${gId}`;
   };
@@ -313,7 +308,7 @@ export const useScoreStore = defineStore("scoreStore", () => {
       return;
     }
 
-    const normalizedProjectId = normalizeId(projectId);
+    const normalizedProjectId = normalizeScoringId(projectId);
     if (!normalizedProjectId) return;
 
     if (groupId === undefined || groupId === null) {

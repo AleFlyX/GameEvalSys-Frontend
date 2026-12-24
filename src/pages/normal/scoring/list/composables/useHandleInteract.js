@@ -22,8 +22,8 @@ export const useHandleInteract = () => {
 
   // 跳转评分页前预热“项目详情 + 对应打分标准”
   const prefetchProjectAndStandard = async (projectRow) => {
-    const projectId = Number(projectRow?.id);
-    if (!Number.isFinite(projectId) || projectId <= 0) return;
+    const projectId = normalizeScoringId(projectRow?.id);
+    if (!projectId) return;
 
     // 先发起项目详情请求（命中缓存则会直接返回）
     const projectRequest = projectStore.fetchProjectDetails(projectId);
@@ -49,11 +49,8 @@ export const useHandleInteract = () => {
   // 开始打分
   const { isLoading: loadingTable, start: startTableLoading, end: endTableLoading } = useLoading('scoringList:table');
   const handleStartScoring = async (row) => {
-    const projectId = Number(row?.id);
-    if (!Number.isFinite(projectId) || projectId <= 0) {
-      console.warn('Invalid project id for scoring navigation:', row);
-      return;
-    }
+    const projectId = normalizeScoringId(row?.id);
+    if (!projectId) return;
 
     selectedProject.value = row;
     startTableLoading();

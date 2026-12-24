@@ -27,6 +27,7 @@ export const useGroupScoringFilters = (groupList) => {
 
   const filteredGroups = computed(() => {
     const groupsByTab = groupList.value.filter((group) => {
+      if (group.scoreStatus === 'unknown') return true;
       if (activeName.value === 'scored') return group.scoreStatus === 'scored';
       return group.scoreStatus !== 'scored';
     });

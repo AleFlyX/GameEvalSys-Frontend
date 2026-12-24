@@ -5,7 +5,7 @@
   <button @click="isDataChanged(formData)">isDataChanged??</button> -->
   <PagePanel>
     <div class="project-edit-topbar">
-      <BackButton :custom-handler="handleGoBack" class="project-edit-back-btn" />
+      <BackButton :custom-handler="handleGoBack" :disabled="peerRosterSaving" class="project-edit-back-btn" />
       <div class="project-edit-header">
         <h2>编辑项目: {{ projectName }}</h2>
         <p class="subtitle">填写项目基本信息、小组分配和评审团配置</p>
@@ -13,8 +13,8 @@
     </div>
 
     <template #main-table>
-      <div class="project-edit-container">
-        <el-tabs v-model="activeTab" v-loading="initLoading || isSaving">
+      <div v-loading="initLoading || isSaving" class="project-edit-container">
+        <el-tabs v-if="loadedProjectId" v-model="activeTab">
           <!-- Tab 1: 基本信息 -->
           <el-tab-pane label="基本信息" name="basic">
             <ProjectForm ref="projectFormRef" edit-mode :data="formData" />
@@ -22,7 +22,7 @@
 
           <!-- Tab 2: 项目内受评分的小组 -->
           <el-tab-pane label="项目内受评分的小组" name="groups" lazy>
-            <ProjectGroups ref="groupsFormRef" :project-id="formData.id" @edited="projectGroupCache = $event"
+            <ProjectGroups ref="groupsFormRef" :project-id="loadedProjectId" @edited="Object.assign(projectGroupCache, $event)"
               :edited-at-local="projectGroupCache.edited" :goroup-ids-cache="projectGroupCache.cache"
               @update:group-ids="handleNewGroupIds" @error-notice="message.error($event)"
               @success-notice="message.success($event)" />
@@ -30,8 +30,8 @@
 
           <!-- Tab 3: 评审团配置 -->
           <el-tab-pane label="评审团配置" name="reviewer" lazy>
-            <ProjectReviewGroups :project-id="formData.id" :scorer-ids="formData.scorerIds"
-              @edited="projectScorerCache = $event" :scorer-cache="projectScorerCache.cache"
+            <ProjectReviewGroups :project-id="loadedProjectId" :scorer-ids="formData.scorerIds"
+              @edited="Object.assign(projectScorerCache, $event)" :scorer-cache="projectScorerCache.cache"
               :edited-at-local="projectScorerCache.edited" @update:scorer-ids="handleNewScorerIds"
               @error-notice="message.error($event)" @success-notice="message.success($event)" />
           </el-tab-pane>
@@ -41,16 +41,34 @@
               <GradingStandardManager />
             </div>
           </el-tab-pane>
+          <el-tab-pane v-if="canManagePeerRoster" label="学生互评" name="peer-roster" lazy>
+            <ProjectPeerRoster
+              :project-id="loadedProjectId"
+              :setup-pending="isDataAdjusted.groupIdsChanged || isDataAdjusted.scorerIdsChanged"
+              @dirty-change="peerRosterDirty = $event"
+              @saving-change="peerRosterSaving = $event"
+              @saved="projectStore.clearProjectCache($event)"
+            />
+          </el-tab-pane>
         </el-tabs>
+        <el-skeleton v-else :rows="4" animated />
       </div>
     </template>
 
     <template #footer>
       <div class="form-actions">
-        <el-button type="primary" :loading="isSubmitting" @click="handleSave">
+        <el-button
+          v-if="activeTab !== 'peer-roster'"
+          type="primary"
+          :loading="isSubmitting"
+          :disabled="!loadedProjectId || peerRosterSaving"
+          @click="handleSave"
+        >
           保存更改
         </el-button>
-        <el-button @click="handleGoBack">取消</el-button>
+        <el-button :disabled="peerRosterSaving" @click="handleGoBack">
+          {{ activeTab === "peer-roster" ? "返回" : "取消" }}
+        </el-button>
       </div>
     </template>
   </PagePanel>
@@ -61,16 +79,19 @@ import { ref, reactive, watch, computed, onMounted, onUnmounted, nextTick } from
 import { useRouter, useRoute } from 'vue-router';
 import { useMessage } from '@/composables/useMessage';
 import { useLoading } from '@/composables/useLoading';
+import { ElMessageBox } from "element-plus";
 
 import PagePanel from '@/layouts/PagePanel.vue';
 import ProjectForm from '../components/ProjectForm.vue';
 import ProjectGroups from './components/ProjectGroups.vue';
+import ProjectPeerRoster from "./components/ProjectPeerRoster.vue";
 import ProjectReviewGroups from './components/ProjectReviewGroups.vue';
 import SubmissionConfigForm from './components/SubmissionConfigForm.vue';
 import GradingStandardManager from './components/GradingStandardManager.vue';
 
 import { projectApi } from '@/api/project';
 import { useProjectStore } from '@/stores/modules/projectStore';
+import { useUserStore } from "@/stores/modules/userStore";
 import { buildSubmissionConfigPayload, normalizeProjectSubmissionConfig } from '@/utils/submission';
 
 import { showMsgBox } from '@/utils/ConfirmBox';
@@ -83,9 +104,18 @@ const message = useMessage();
 const router = useRouter();
 const route = useRoute();
 const projectStore = useProjectStore();
+const userStore = useUserStore();
 
 const projectName = ref('');
 const activeTab = ref('basic'); // 默认激活第一个tab
+const projectRouteId = computed(() => (typeof route.params.id === "string" ? route.params.id : ""));
+const loadedProjectId = ref("");
+const peerRosterDirty = ref(false);
+const peerRosterSaving = ref(false);
+const canManagePeerRoster = computed(() => userStore.isLogin && userStore.isAdmin);
+watch(canManagePeerRoster, (allowed) => {
+  if (!allowed && activeTab.value === "peer-roster") activeTab.value = "basic";
+});
 
 const isSubmitting = ref(false);
 
@@ -104,7 +134,7 @@ const submissionConfigRef = ref(null);
  * 所以这俩数据只有被访问 且产生更改的时候才会让这俩值 有内容,从而被后端识别到并更改
  */
 
-const formData = reactive({
+const initialFormData = () => ({
   id: '',
   name: '',
   description: '',
@@ -130,22 +160,24 @@ const formData = reactive({
   enableAiScoring: false,
   enableResubmit: true
 });
+const formData = reactive(initialFormData());
 
 const { isLoading: initLoading, requestWithLoading: initRequest } = useLoading('projectEdit:initForm');
+let projectLoadVersion = 0;
 // 初始化表单数据
-const initFormData = async () => {
+const initFormData = async (projectId, version) => {
   try {
-    // await fetchReviewerGroupOptions();
-      const projectId = route.params.id;
-      if (projectId) {
-        // 这里应该调用 API 获取项目详情
-        const response = await initRequest(projectApi.getProjectDetail, projectId)
-        Object.assign(formData, response.data, normalizeProjectSubmissionConfig(response.data));
-        projectName.value = formData.name;
-    }
+    const response = await initRequest(projectApi.getProjectDetail, projectId);
+    if (version !== projectLoadVersion || projectId !== projectRouteId.value) return false;
+    Object.assign(formData, initialFormData(), response.data, normalizeProjectSubmissionConfig(response.data));
+    projectName.value = formData.name;
+    loadedProjectId.value = projectId;
+    return true;
   } catch (err) {
+    if (version !== projectLoadVersion || projectId !== projectRouteId.value) return false;
     message.error(`加载项目信息失败: ${err}`);
     router.back();
+    return false;
   }
 };
 
@@ -225,11 +257,27 @@ const buildEditedData = (data) => {
 
 
 const { isLoading: isSaving, requestWithLoading: saveFormRequest } = useLoading('projectEdit:saveForm')
-const handleGoBack = () => {
+async function confirmDiscardPeerRoster() {
+  if (!peerRosterDirty.value) return true;
+  try {
+    await ElMessageBox.confirm("继续将放弃尚未保存的互评分配。", "互评名单未保存", {
+      confirmButtonText: "放弃名单更改",
+      cancelButtonText: "留在编辑页",
+      type: "warning",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const handleGoBack = async () => {
+  const version = projectLoadVersion;
+  if (peerRosterSaving.value || !(await confirmDiscardPeerRoster()) || version !== projectLoadVersion) return;
   if (isDataChanged.value) {
     showMsgBox('未保存', '检测到有做出更改,是否保存', { confirmButtonText: '立即保存' })
       .then(async () => {
-        await handleSave();
+        await saveProject();
       })
       .catch(() => {
         message.info('取消保存')
@@ -265,6 +313,16 @@ const handleNewScorerIds = (newArr) => {
 
 // 保存更改
 const handleSave = async () => {
+  const version = projectLoadVersion;
+  if (peerRosterSaving.value) return;
+  if (isDataChanged.value && !(await confirmDiscardPeerRoster())) return;
+  if (version === projectLoadVersion) await saveProject();
+};
+
+const saveProject = async () => {
+  const projectId = loadedProjectId.value;
+  const version = projectLoadVersion;
+  if (!projectId || projectId !== projectRouteId.value) return;
 
   // 如果当前不在 basic tab 或还没有获取过 basicFormValidator，则先切到 basic tab
   if (activeTab.value !== 'basic' || !projectFormRef.value) {
@@ -292,6 +350,7 @@ const handleSave = async () => {
     }
   }
 
+  if (version !== projectLoadVersion || projectId !== projectRouteId.value) return;
   formValidatedData = buildEditedData(formValidatedData);
   if (!formValidatedData) {
     message.info('未检测到需要保存的更改');
@@ -301,21 +360,24 @@ const handleSave = async () => {
   isSubmitting.value = true;
 
   try {
-    await saveFormRequest(projectApi.editProject, formData.id, formValidatedData);
+    await saveFormRequest(projectApi.editProject, projectId, formValidatedData);
     // 项目详情已修改：失效缓存，避免返回评分页/统计页读到旧项目信息
-    projectStore.clearProjectCache(formData.id);
+    projectStore.clearProjectCache(projectId);
+    if (version !== projectLoadVersion || projectId !== projectRouteId.value) return;
     message.success('项目已成功更新');
     router.back();
   } catch (err) {
-    message.error(`保存项目失败: ${err}`);
+    if (version === projectLoadVersion && projectId === projectRouteId.value) {
+      message.error(`保存项目失败: ${err}`);
+    }
   } finally {
-    isSubmitting.value = false;
+    if (version === projectLoadVersion) isSubmitting.value = false;
   }
 };
 
 // 浏览器刷新/关闭时的提醒逻辑
 const handleBeforeUnload = (e) => {
-  if (isDataChanged.value) {
+  if (isDataChanged.value || peerRosterDirty.value) {
     // 标准写法：阻止默认行为 + 设置返回值（不同浏览器兼容）
     e.preventDefault();
     e.returnValue = '';
@@ -324,10 +386,30 @@ const handleBeforeUnload = (e) => {
   }
 };
 let unWatch = null;
-onMounted(async () => {
+onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload);
-  try {
-    await initFormData();
+});
+watch(
+  projectRouteId,
+  async (projectId) => {
+    const version = ++projectLoadVersion;
+    unWatch?.();
+    unWatch = null;
+    loadedProjectId.value = "";
+    projectName.value = "";
+    activeTab.value = "basic";
+    isSubmitting.value = false;
+    peerRosterDirty.value = false;
+    peerRosterSaving.value = false;
+    Object.assign(projectGroupCache, { edited: false, cache: [] });
+    Object.assign(projectScorerCache, { edited: false, cache: [] });
+    Object.assign(isDataAdjusted, {
+      basicInfoChanged: false,
+      groupIdsChanged: false,
+      scorerIdsChanged: false,
+      submissionConfigChanged: false,
+    });
+    if (!projectId || !(await initFormData(projectId, version)) || version !== projectLoadVersion) return;
     const unwatchBasicInfo = watch(buildBasicInfoSnapshot.bind(null, formData), () => {
       isDataAdjusted.basicInfoChanged = true;
     });
@@ -338,13 +420,12 @@ onMounted(async () => {
       unwatchBasicInfo();
       unwatchSubmissionConfig();
     };
-  } catch (err) {
-    console.error('项目编辑页初始化失败', err);
-  }
-
-});
+  },
+  { immediate: true },
+);
 // 因为在onMounted 内创建的 watch 不会自动和组件生命周期绑定，所以需手动销毁
 onUnmounted(() => {
+  projectLoadVersion++;
   // 解绑事件
   window.removeEventListener('beforeunload', handleBeforeUnload);
   if (unWatch === null) {

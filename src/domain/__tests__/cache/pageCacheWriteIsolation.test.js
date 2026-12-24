@@ -411,7 +411,7 @@ describe('页面直连 API 写入缓存前的身份校验（G05 / Issue #22）',
       const scoreStore = useScoreStore();
       const projectStore = useProjectStore();
       const projectId = ref(100);
-      const { fetchGroups } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
+      const { fetchGroups, groupList, handleScoring, selectedGroup, showScoringFormDialog } = useGroupScoringRecords({ projectId, projectStore, scoreStore });
 
       projectGroupApiMock.getProjectGroups.mockRejectedValueOnce(
         new Error('Request failed with status code 500'),
@@ -430,6 +430,10 @@ describe('页面直连 API 写入缓存前的身份校验（G05 / Issue #22）',
 
       expect(messageMock.error).toHaveBeenCalledTimes(2);
       expect(String(messageMock.error.mock.calls[1][0])).toContain('获取评分记录失败');
+      expect(groupList.value).toEqual([expect.objectContaining({ id: 1, scoreStatus: 'unknown' })]);
+      handleScoring(groupList.value[0]);
+      expect(selectedGroup.value.id).toBe(1);
+      expect(showScoringFormDialog.value).toBe(true);
       errorSpy.mockRestore();
     });
 

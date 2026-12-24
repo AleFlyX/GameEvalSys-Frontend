@@ -4,6 +4,7 @@
 export const useHandleDataStatus = () => {
   const formatScoreStatus = (status) => {
     const statusMap = {
+      'unknown': '进度暂不可用',
       'not_scored': '未打分',
       'scored': '已打分'
     };

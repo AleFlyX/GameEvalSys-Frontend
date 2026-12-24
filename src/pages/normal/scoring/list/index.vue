@@ -66,7 +66,7 @@
                 <span>评分进度</span>
                 <strong>{{ project.completionRate || '0%' }}</strong>
               </div>
-              <el-progress :percentage="getCompletionNumber(project.completionRate)" :stroke-width="10"
+              <el-progress v-if="project.completionRate !== '暂不可用'" :percentage="getCompletionNumber(project.completionRate)" :stroke-width="10"
                 :show-text="false" :color="getProgressColor(project.status)" />
               <div class="progress-caption">
                 <span>状态：{{ formatProjectStatus(project.status) }}</span>
@@ -161,6 +161,7 @@ const getCompletionNumber = (completionRate) => {
 const getProgressColor = (status) => projectProgressColorMap[status] || '#2f6bff';
 
 const getProjectStageText = (project) => {
+  if (project?.completionRate === '暂不可用') return '请进入评分页核对最新记录';
   const completion = getCompletionNumber(project?.completionRate);
   if (project?.status === 'ended' && completion < 100) return '项目已截止，可查看当前完成情况';
   if (completion >= 100) return '本项目已全部完成评分';

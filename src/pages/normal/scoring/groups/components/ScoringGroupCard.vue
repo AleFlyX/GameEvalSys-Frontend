@@ -1,5 +1,5 @@
 <template>
-  <BaseCard v-for="group in groups" :key="group.id" :card-style="GROUP_CARD_STYLES_MAP[group.scoreStatus]"
+  <BaseCard v-for="group in groups" :key="group.id" :card-style="GROUP_CARD_STYLES_MAP[group.scoreStatus] || BASIC_CARD"
     :body-style="BODY_STYLE" interactive shadow="hover">
     <div class="group-card-main">
       <div class="group-card-basic">
@@ -14,7 +14,7 @@
         {{ formatScoreStatus(group.scoreStatus) }}
       </el-tag>
       <el-button type="primary" @click="handleScoring(group)">
-        {{ group.scoreStatus === 'scored' ? '重新评分' : '开始评分' }}
+        {{ group.scoreStatus === 'scored' ? '重新评分' : group.scoreStatus === 'unknown' ? '进入评分' : '开始评分' }}
       </el-button>
       <el-button v-if="group.scoreStatus === 'scored'" @click="handleViewScore(group)">
         查看评分

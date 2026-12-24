@@ -1,3 +1,4 @@
+import { normalizeScoringId } from "@/utils/scoringStandard";
 import { defineStore } from "pinia";
 import { onScopeDispose } from "vue";
 import { projectApi } from "@/api/project";
@@ -25,11 +26,6 @@ export const useProjectStore = defineStore("projectStore", () => {
   // 当前内存缓存所属身份（含 session epoch）与 L2 存储 key
   let currentIdentity = null;
   let currentProjectStorageKey = "";
-
-  const normalizeProjectId = (projectId) => {
-    const id = Number(projectId);
-    return Number.isFinite(id) && id > 0 ? id : null;
-  };
 
   const resolveTtlMs = (ttlMs, defaultTtlMs) => {
     const normalizedTtl = Number(ttlMs);
@@ -59,6 +55,12 @@ export const useProjectStore = defineStore("projectStore", () => {
     currentProjectStorageKey = getProjectStorageKey(nextIdentity);
     if (readStorage) {
       readCacheEntriesFromStorage(currentProjectStorageKey, projectDataCache, isCacheEntryValid);
+      for (const [key, entry] of projectDataCache) {
+        const id = normalizeScoringId(key);
+        if (key === id) continue;
+        projectDataCache.delete(key);
+        if (id && !projectDataCache.has(id)) projectDataCache.set(id, entry);
+      }
     }
   };
 
@@ -102,7 +104,7 @@ export const useProjectStore = defineStore("projectStore", () => {
 
   function setProjectDetails(projectDetail, ttlMs = DEFAULT_PROJECT_CACHE_TTL) {
     ensureHydrated();
-    const projectId = normalizeProjectId(projectDetail?.id);
+    const projectId = normalizeScoringId(projectDetail?.id);
     if (!projectId) return null;
 
     const effectiveTtlMs = resolveTtlMs(ttlMs, DEFAULT_PROJECT_CACHE_TTL);
@@ -119,13 +121,13 @@ export const useProjectStore = defineStore("projectStore", () => {
 
   function readProjectCacheEntry(projectId) {
     ensureHydrated();
-    const normalizedId = normalizeProjectId(projectId);
+    const normalizedId = normalizeScoringId(projectId);
     if (!normalizedId) return null;
     return projectDataCache.get(normalizedId) || null;
   }
 
   function getProjectCacheEntry(projectId) {
-    const normalizedId = normalizeProjectId(projectId);
+    const normalizedId = normalizeScoringId(projectId);
     const cacheEntry = readProjectCacheEntry(normalizedId);
     if (cacheEntry && cacheEntry.expiredAt <= Date.now()) {
       // Lazy cleanup: remove expired entry when read
@@ -160,7 +162,7 @@ export const useProjectStore = defineStore("projectStore", () => {
       return;
     }
 
-    const normalizedId = normalizeProjectId(projectId);
+    const normalizedId = normalizeScoringId(projectId);
     if (!normalizedId) return;
     projectDataCache.delete(normalizedId);
     projectRequestMap.delete(normalizedId);
@@ -170,7 +172,7 @@ export const useProjectStore = defineStore("projectStore", () => {
   async function fetchProjectDetails(projectId, options = {}) {
     ensureHydrated();
     const { forceRefresh = false, ttlMs = DEFAULT_PROJECT_CACHE_TTL } = options;
-    const normalizedId = normalizeProjectId(projectId);
+    const normalizedId = normalizeScoringId(projectId);
     if (!normalizedId) return null;
 
     if (!forceRefresh) {
