@@ -78,7 +78,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     });
   };
 
-  const fetchScoringRecords = async () => {
+  const fetchScoringRecords = async (groups) => {
     if (!projectId.value) return;
 
     // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得写入当前缓存
@@ -86,6 +86,13 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     try {
       const recordList = await loadScoringRecords(projectId.value, requestIdentity);
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_RECORD_MESSAGE);
+      groupList.value = groups.map((group) => ({
+        ...group,
+        scoreStatus: 'not_scored',
+        lastScore: null,
+      }));
+      groupIds.value = new Set(groups.map((group) => normalizeScoringId(group.id)).filter(Boolean));
+
       scoredGroups.value = recordList.filter((item) => groupIds.value.has(normalizeScoringId(item.groupId)));
 
       syncGroupScoreStatus();
@@ -94,6 +101,8 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
       if (isSessionSupersededError(error)) return;
       // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
       if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
+      // 小组来自已通过服务端鉴权的列表。历史读取失败时保留入口，但不推断完成状态。
+      groupList.value = groups.map(group => ({ ...group, scoreStatus: 'unknown' }));
       ElMessage.error(`获取评分记录失败: ${error.message || error}`);
     }
   };
@@ -108,14 +117,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
       assertSameCacheIdentity(requestIdentity, SUPERSEDED_GROUP_MESSAGE);
       if (response.code !== 200 || !response.data) return;
 
-      groupList.value = response.data.map((group) => ({
-        ...group,
-        scoreStatus: 'not_scored',
-        lastScore: null,
-      }));
-      groupIds.value = new Set(response.data.map((group) => normalizeScoringId(group.id)).filter(Boolean));
-
-      await fetchScoringRecords();
+      await fetchScoringRecords(response.data);
     } catch (error) {
       if (isSessionSupersededError(error)) return;
       // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户

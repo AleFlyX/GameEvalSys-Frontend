@@ -130,7 +130,7 @@ export const useScoringList = () => {
       return computedRate;
     } catch (error) {
       console.warn(`Fetch completion rate failed for project ${projectId}:`, error);
-      return '0%';
+      return '暂不可用';
     }
   };
 

@@ -54,3 +54,34 @@ it('列表进度只在同一身份同一页的短时间重复请求中复用', a
   const next = progressCacheForPage(same, 'A', { page: 2, size: 10 }, 1020);
   expect(progressCacheForPage(next, 'A', { page: 1, size: 10 }, 1030).values.has(b)).toBe(false);
 });
+
+it('101 组已完成，重交第 101 条导致重复跨页时丢弃整批并从首页重读', async () => {
+  const { collectScoringPages, scoringProgress } = await import('@/domain/scoring/peerProgress');
+  const rows = Array.from({ length: 101 }, (_, i) => ({ groupId: String(i + 1), totalScore: 0 }));
+  const updated = [{ groupId: '101', totalScore: 9 }, ...rows.slice(0, 100)];
+  const requests = [];
+  const records = await collectScoringPages((page, size = 100) => {
+    const ordered = requests.length === 0 ? rows : updated;
+    requests.push([page, size]);
+    return { list: ordered.slice((page - 1) * size, page * size), page, size, total: 101 };
+  });
+  expect(records).toEqual(updated);
+  expect(requests).toEqual([[1, 100], [2, 100], [1, 101]]);
+  expect(scoringProgress(rows.map(row => ({ id: row.groupId })), records).percent).toBe('100%');
+});
+
+it('两次都读到重复组时拒绝错误结果，网络或身份错误不自动重试', async () => {
+  const { collectScoringPages } = await import('@/domain/scoring/peerProgress');
+  let calls = 0;
+  await expect(collectScoringPages(() => {
+    calls++;
+    return { list: [{ groupId: 7 }, { groupId: '7' }], page: 1, total: 2 };
+  })).rejects.toThrow('评分记录发生变化');
+  expect(calls).toBe(2);
+  let failed = 0;
+  await expect(collectScoringPages(() => {
+    failed++;
+    throw new Error('会话已变更');
+  })).rejects.toThrow('会话已变更');
+  expect(failed).toBe(1);
+});

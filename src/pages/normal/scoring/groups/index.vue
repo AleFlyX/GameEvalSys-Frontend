@@ -26,13 +26,13 @@
         <BaseCard shadow="hover">
           <div class="summary-item">
             <span>未评分</span>
-            <strong>{{ pendingCount }}</strong>
+            <strong>{{ historyUnavailable ? '—' : pendingCount }}</strong>
           </div>
         </BaseCard>
         <BaseCard shadow="hover">
           <div class="summary-item">
             <span>已评分</span>
-            <strong>{{ scoredCount }}</strong>
+            <strong>{{ historyUnavailable ? '—' : scoredCount }}</strong>
           </div>
         </BaseCard>
       </BaseCard>
@@ -47,7 +47,10 @@
         </SearchInput>
       </div>
 
-      <div class="filter-tabs">
+      <el-alert v-if="historyUnavailable" type="warning" :closable="false" title="评分历史暂不可用，再次交分可能覆盖原评分。">
+        <el-button link type="primary" @click="handleRefresh">重新加载</el-button>
+      </el-alert>
+      <div v-else class="filter-tabs">
         <button v-for="tab in statusTabs" :key="tab.name" type="button" class="filter-tab"
           :class="{ active: activeName === tab.name }" @click="activeName = tab.name">
           <span>{{ tab.label }}</span>
@@ -57,7 +60,8 @@
     </BaseCard>
 
     <BaseCard class="task-section">
-      <div class="section-head">
+      <h3 v-if="historyUnavailable">可评分的小组</h3>
+      <div v-else class="section-head">
         <div>
           <h3>{{ currentSectionTitle }}</h3>
           <p>{{ currentSectionDescription }}</p>
@@ -129,6 +133,7 @@ const {
   handleResetSearch,
 } = useGroupScoringFilters(groupList);
 
+const historyUnavailable = computed(() => groupList.value.some(group => group.scoreStatus === 'unknown'));
 const pendingCount = computed(() => groupList.value.filter((group) => group.scoreStatus !== 'scored').length);
 const scoredCount = computed(() => groupList.value.filter((group) => group.scoreStatus === 'scored').length);
 
