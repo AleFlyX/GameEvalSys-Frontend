@@ -4,6 +4,9 @@
     <div class="detail-header">
       <BackButton></BackButton>
       <h1 class="page-title">{{ projectName }} - 打分统计详情</h1>
+      <el-button v-if="aiReportDrawer?.enabled" @click="aiReportDrawer.open()">
+        AI 统计报告
+      </el-button>
       <el-button type="primary" @click="handleExport(true)" :loading="exporting">
         <el-icon>
           <Download />
@@ -119,6 +122,7 @@
       </el-tabs>
     </div>
 
+    <AiReportDrawer ref="aiReportDrawer" :project-id="projectId || ''" :is-admin="userStore.isAdmin" />
     <GroupIndicatorScoreModal :visible="groupScoreModalVisible" :selected-group="selectedGroup"
       :loading="groupIndicatorScoreLoading" :indicator-scores="groupIndicatorScores" :max-score-map="maxScores"
       @update:visible="groupScoreModalVisible = $event" />
@@ -139,6 +143,8 @@ import {
   exportProjectAbnormalScores,
 } from "@/api/statistic";
 import { getProjectDetail } from "@/api/project";
+import { useUserStore } from "@/stores/modules/userStore";
+import AiReportDrawer from "./components/AiReportDrawer.vue";
 import { useScoreStore } from "@/stores/modules/scoreStore";
 import GroupIndicatorScoreModal from "./components/GroupIndicatorScoreModal.vue";
 import { getIndicatorsFromStandard } from "@/utils/scoringStandard";
@@ -152,6 +158,8 @@ defineOptions({
 
 const route = useRoute();
 const scoreStore = useScoreStore();
+const userStore = useUserStore();
+const aiReportDrawer = ref(null);
 
 // ==================== 数据定义 ====================
 const projectId = computed(() => route.params.projectId);
