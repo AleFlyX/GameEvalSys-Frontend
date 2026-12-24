@@ -373,6 +373,11 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 - 统计详情由 `AiReportDrawer.vue` 读取 `statisticsReport` 能力，仅向管理员展示。关闭抽屉停止轮询，切换项目或会话时清空旧数据。能力发现失败时原统计和导出仍独立可用。
 - `useAiReport.js` 使用字符串项目和报告 ID，受理后每 3 秒串行读取一次详情，最多 30 次。超时可手动刷新，生成失败只允许显式重试。下载先校验文件标识，JSON 错误不保存为文件。
 
+**教师互评复核**
+
+- 项目统计详情仅在当前会话具有统计管理权限、`submissionReview: true` 且 `GET /projects/:projectId/score-reviews` 返回作品组时显示「截止后复核」。打开抽屉后选组，先查询已提交样本范围，样本截至时间按北京时间显示。服务端判断截止时间和样本是否充足，并返回样本限制。
+- 只有教师点击「复核评分」才按当前样本版本提交生成请求。核对点按匿名作品组展示，供教师查看。前端在首次展示前、窗口聚焦时及展示期间复核版本。服务端返回 409 时清空结果，教师需重新查询。切换会话、项目或作品组及关闭或取消时清空结果并中止待处理请求。项目及组 ID 按字符串处理。
+
 **`projectStore`（`src/stores/modules/projectStore.js`）**
 
 - L1：`projectDataCache`（`projectId -> { data, fetchedAt, expiredAt }`），`projectRequestMap` 去重；L2 key：`game-evaluate:project-cache:v1:<namespace>:project-details`（namespace 解析/隔离规则同 `scoreStore`；不再在模块顶层 `useUserStore()`，避免无 Pinia 上下文与循环依赖）。

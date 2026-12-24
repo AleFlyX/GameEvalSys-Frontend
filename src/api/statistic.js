@@ -110,3 +110,20 @@ export const exportAiReport = (projectId, reportId, format, signal) =>
     params: { format },
     responseType: "blob",
   });
+
+const scoreReviewsPath = (projectId) => `/projects/${projectId}/score-reviews`;
+const scoreReviewPath = (projectId, groupId) => `${scoreReviewsPath(projectId)}/${groupId}`;
+const scoreReviewConfig = (signal) => ({ signal, handleErrorLocally: true });
+
+export const listScoreReviewGroups = (projectId, signal) =>
+  service.get(scoreReviewsPath(projectId), { ...scoreReviewConfig(signal), params: {} });
+
+export const getScoreReviewBasis = (projectId, groupId, signal) =>
+  service.get(scoreReviewPath(projectId, groupId), { ...scoreReviewConfig(signal), params: {} });
+
+export const generateScoreReview = (projectId, groupId, version, key, signal) =>
+  service.post(scoreReviewPath(projectId, groupId), { version }, {
+    ...scoreReviewConfig(signal),
+    timeout: 35000,
+    headers: { "Idempotency-Key": key },
+  });
