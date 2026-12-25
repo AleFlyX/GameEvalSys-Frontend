@@ -42,6 +42,7 @@ export const routeMap = {
   'super-monitor-online': () => import('@/pages/super-admin/monitor/online/index.vue'),
   'super-monitor-server': () => import('@/pages/super-admin/monitor/server/index.vue'),
   'super-menu-management': () => import('@/pages/super-admin/menu/index.vue'),
+  'super-ai-settings': () => import('@/pages/super-admin/ai-settings/index.vue'),
 };
 
 if (import.meta.env.VITE_SHOW_TEST_ROUTES === 'true') {
