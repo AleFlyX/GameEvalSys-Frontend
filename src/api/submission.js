@@ -91,6 +91,8 @@ export const normalizeSubmissionRecord = (record = {}) => ({
   id: pickFirstDefined(record, ['id']),
   projectId: pickFirstDefined(record, ['projectId', 'project_id']),
   projectName: pickFirstDefined(record, ['projectName', 'project_name', 'name'], ''),
+  userId: pickFirstDefined(record, ['userId', 'user_id']),
+  userName: pickFirstDefined(record, ['userName', 'user_name', 'submitterName', 'submitter_name'], ''),
   description: pickFirstDefined(record, ['description'], ''),
   status: pickFirstDefined(record, ['status'], 'pending'),
   submitCount: toNullableNumber(pickFirstDefined(record, ['submitCount', 'submit_count'])) || 1,
@@ -128,6 +130,9 @@ export const normalizeSubmissionScore = (score = {}) => ({
   aiConfidence: toNullableNumber(pickFirstDefined(score, ['aiConfidence', 'ai_confidence'])),
   aiReasoning: pickFirstDefined(score, ['aiReasoning', 'ai_reasoning'], ''),
   isFinal: Boolean(pickFirstDefined(score, ['isFinal', 'is_final'], false)),
+  status: pickFirstDefined(score, ['status'], ''),
+  errorCode: pickFirstDefined(score, ['errorCode', 'error_code'], ''),
+  retryable: Boolean(pickFirstDefined(score, ['retryable'], false)),
   dimensionScores: Array.isArray(pickFirstDefined(score, ['dimensionScores', 'dimension_scores'], []))
     ? pickFirstDefined(score, ['dimensionScores', 'dimension_scores'], [])
     : [],

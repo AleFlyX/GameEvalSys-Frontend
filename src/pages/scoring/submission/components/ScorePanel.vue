@@ -5,7 +5,8 @@
                 :key="dimension.dimensionId || dimension.dimensionName"
                 :label="dimension.dimensionName || dimension.name">
                 <div class="slider-row">
-                    <el-slider v-model="dimension.score" :min="0" :max="Number(dimension.maxScore) || 100" />
+                    <el-slider v-model="dimension.score" :min="Number(dimension.minScore) || 0"
+                        :max="Number(dimension.maxScore) || 100" />
                     <span>{{ dimension.score }} / {{ dimension.maxScore || 100 }}</span>
                 </div>
             </el-form-item>
@@ -28,7 +29,7 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { nextTick, reactive, watch } from 'vue';
 
 const props = defineProps({
     modelValue: { type: Object, default: () => ({}) },
@@ -38,23 +39,39 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'save-draft', 'submit-score']);
 
 const form = reactive({ dimensionScores: [], totalScore: 0, maxScore: 100, comment: '' });
+// 父组件（如采纳 AI 评分）与本地表单共用同一份分数对象。同步父值时不回写，
+// 避免 modelValue -> form -> update:modelValue -> modelValue 的循环更新。
+let applyingParentValue = false;
 
 watch(
     () => props.modelValue,
     (value) => {
+        if (applyingParentValue) return;
+        applyingParentValue = true;
         form.dimensionScores = Array.isArray(value?.dimensionScores)
-            ? value.dimensionScores.map((item) => ({ ...item, score: Number(item.score) || 0, maxScore: Number(item.maxScore) || 100 }))
+            ? value.dimensionScores.map((item) => ({
+                ...item,
+                score: Number(item.score) || 0,
+                minScore: Number(item.minScore) || 0,
+                maxScore: Number(item.maxScore) || 100,
+            }))
             : [];
         form.totalScore = Number(value?.totalScore) || form.dimensionScores.reduce((sum, item) => sum + (Number(item.score) || 0), 0);
         form.maxScore = Number(value?.maxScore) || form.dimensionScores.reduce((sum, item) => sum + (Number(item.maxScore) || 0), 0) || 100;
         form.comment = value?.comment || '';
+        nextTick(() => {
+            applyingParentValue = false;
+        });
     },
     { immediate: true, deep: true }
 );
 
 watch(
     form,
-    () => emit('update:modelValue', buildPayload()),
+    () => {
+        if (applyingParentValue) return;
+        emit('update:modelValue', buildPayload());
+    },
     { deep: true }
 );
 

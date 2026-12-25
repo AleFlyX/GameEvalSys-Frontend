@@ -44,7 +44,7 @@
       <el-empty v-if="!loading && submissionList.length === 0" description="暂无待处理提交" />
       <SubmissionGradingCard v-for="record in submissionList" :key="record.id" :record="record"
         :ai-score="aiScoreMap[record.id]" :submitting="submittingId === record.id" @save-draft="handleSaveDraft"
-        @submit-score="handleSubmitScore" />
+        @submit-score="handleSubmitScore" @refresh-ai="handleRefreshAi" />
 
       <div class="pagination-wrap" v-if="total > pageParams.size">
         <el-pagination v-model:current-page="pageParams.page" v-model:page-size="pageParams.size"
@@ -56,7 +56,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 
 import StatCard from '@/components/common/data/StatCard.vue';
@@ -67,6 +67,7 @@ import {
   normalizeSubmissionStats,
   submissionApi,
 } from '@/api/submission';
+import { hasPendingAiScore } from '@/domain/submissionAiScore';
 import { useLoading } from '@/composables/useLoading';
 import { useMessage } from '@/composables/useMessage';
 import SubmissionGradingCard from './components/SubmissionGradingCard.vue';
@@ -90,6 +91,8 @@ const total = ref(0);
 const stats = ref(normalizeSubmissionStats());
 const aiScoreMap = reactive({});
 const submittingId = ref(null);
+const AI_SCORE_POLL_MS = 3000;
+let aiPollTimer = null;
 
 const normalizeListResponse = (response) => {
   const data = response?.data || {};
@@ -126,11 +129,29 @@ const loadStats = async () => {
   }
 };
 
+const clearAiPollTimer = () => {
+  if (aiPollTimer) {
+    clearTimeout(aiPollTimer);
+    aiPollTimer = null;
+  }
+};
+
+const scheduleAiPoll = (records) => {
+  clearAiPollTimer();
+  const pending = records.some((record) => hasPendingAiScore([aiScoreMap[record.id]]));
+  if (!pending) return;
+  aiPollTimer = setTimeout(async () => {
+    aiPollTimer = null;
+    await loadAiScores(records);
+    scheduleAiPoll(records);
+  }, AI_SCORE_POLL_MS);
+};
+
 const loadAiScores = async (records) => {
   await Promise.all(records.map(async (record) => {
     try {
       const response = await submissionApi.getSubmissionAiScore(record.id);
-      aiScoreMap[record.id] = normalizeSubmissionScore(response?.data || {});
+      aiScoreMap[record.id] = response?.data ? normalizeSubmissionScore(response.data) : null;
     } catch {
       aiScoreMap[record.id] = null;
     }
@@ -145,8 +166,10 @@ const loadSubmissions = async () => {
     submissionList.value = result.list;
     total.value = result.total;
     await loadAiScores(result.list);
+    scheduleAiPoll(result.list);
   } catch (error) {
     console.error('加载评分提交列表失败', error);
+    clearAiPollTimer();
     submissionList.value = [];
     total.value = 0;
   } finally {
@@ -174,14 +197,18 @@ const handleCurrentChange = async (page) => {
   await loadSubmissions();
 };
 
-const handleSaveDraft = (_record, payload) => {
-  message.info(`已暂存本地评分：${payload.totalScore || 0} 分`);
+const handleSaveDraft = async (record, payload) => {
+  try {
+    await submissionApi.submitSubmissionScore(record.id, payload);
+    message.success('评分草稿已保存');
+  } catch (error) {
+    console.error('保存作业评分草稿失败', error);
+  }
 };
 
 const handleSubmitScore = async (record, payload) => {
   submittingId.value = record.id;
   try {
-    await submissionApi.submitSubmissionScore(record.id, payload);
     await submissionApi.finalizeSubmissionScore(record.id, payload);
     message.success('评分已提交');
     await refresh();
@@ -192,8 +219,17 @@ const handleSubmitScore = async (record, payload) => {
   }
 };
 
+const handleRefreshAi = async () => {
+  await loadAiScores(submissionList.value);
+  scheduleAiPoll(submissionList.value);
+};
+
 onMounted(async () => {
   await Promise.all([loadProjects(), refresh()]);
+});
+
+onUnmounted(() => {
+  clearAiPollTimer();
 });
 </script>
 
