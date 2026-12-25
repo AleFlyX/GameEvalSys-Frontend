@@ -341,6 +341,7 @@ import {
   normalizeSubmissionScore,
   submissionApi,
 } from '@/api/submission';
+import { computeFileFingerprint } from '@/domain/submissionFileHash';
 import { useMessage } from '@/composables/useMessage';
 import {
   DEFAULT_PROJECT_FILE_MAX_SIZE,
@@ -710,14 +711,6 @@ function triggerUpload(type) {
     return;
   }
   pptInputRef.value?.click();
-}
-
-async function computeFileFingerprint(file) {
-  const buffer = await file.arrayBuffer();
-  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((item) => item.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 function validateFile(file, type) {
