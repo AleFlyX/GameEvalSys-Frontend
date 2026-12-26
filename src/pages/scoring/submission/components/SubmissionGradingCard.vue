@@ -11,7 +11,7 @@
 
         <p v-if="record.description" class="description">{{ record.description }}</p>
         <SubmissionPreview :record="record" />
-        <AiScoreReference :score="aiScore" @adopt="handleAdopt" />
+        <AiScoreReference :score="aiScore" @adopt="handleAdopt" @refresh="$emit('refresh-ai')" />
         <ScorePanel v-model="scoreForm" :submitting="submitting" @save-draft="$emit('save-draft', record, $event)"
             @submit-score="$emit('submit-score', record, $event)" />
     </article>
@@ -30,7 +30,7 @@ const props = defineProps({
     submitting: { type: Boolean, default: false }
 });
 
-defineEmits(['save-draft', 'submit-score']);
+defineEmits(['save-draft', 'submit-score', 'refresh-ai']);
 
 const scoreForm = ref({ dimensionScores: [], totalScore: 0, maxScore: 100, comment: '' });
 
