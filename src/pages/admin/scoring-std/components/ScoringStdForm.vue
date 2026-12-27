@@ -1,7 +1,7 @@
 <template>
   <div class="scoring-std-form">
     <AiRubricPanel v-if="addMode && aiEnabled" :is-current="isCurrent" :apply-draft="applyDraft" :submitting="submitting"
-      @request-draft="$emit('request-draft', $event)" />
+      :brief-max-chars="briefMaxChars" @request-draft="$emit('request-draft', $event)" />
     <el-form :model="formData" :disabled="!canEdit" status-icon label-width="140px" @submit.prevent>
       <el-form-item prop="name" label="打分标准名">
         <el-input v-model="formData.name" placeholder="打分标准名称" maxlength="30" :count-graphemes="countRubricCharacters" />
@@ -119,6 +119,7 @@ const props = defineProps({
     default: false
   },
   aiEnabled: { type: Boolean, default: false },
+  briefMaxChars: Number,
   submitting: { type: Boolean, default: false },
   isCurrent: { type: Function, required: true },
 });

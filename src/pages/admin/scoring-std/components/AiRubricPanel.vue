@@ -7,8 +7,12 @@
     <div v-if="expanded" class="ai-panel-content">
       <el-form label-position="top" :disabled="submitting" @submit.prevent>
         <el-form-item label="课程或项目简述">
-          <el-input v-model="brief" type="textarea" :rows="3" :maxlength="2000" :count-graphemes="countRubricCharacters" show-word-limit
+          <el-input v-model="brief" type="textarea" :rows="3" :aria-invalid="briefTooLong"
             placeholder="描述课程目标、项目类型和重点考核内容" />
+          <div class="brief-count" :class="{ 'draft-error': briefTooLong }">
+            <span v-if="briefTooLong" role="alert">超出 {{ briefLength - briefMaxChars }} 字，请精简简述后再生成。</span>
+            {{ briefLength }} / {{ briefMaxChars }}
+          </div>
         </el-form-item>
         <div class="draft-options">
           <el-form-item label="草稿总分">
@@ -21,7 +25,7 @@
         </div>
       </el-form>
       <div class="draft-actions">
-        <el-button type="primary" :loading="busy === 'generate'" :disabled="submitting || !!busy || filling || !!pending"
+        <el-button type="primary" :loading="busy === 'generate'" :disabled="submitting || !!busy || filling || !!pending || briefTooLong"
           @click="generate">生成草稿</el-button>
         <el-button v-if="busy" @click="stopWaiting">停止等待</el-button>
       </div>
@@ -71,18 +75,23 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { generateRequestId } from '@/utils/requestId';
 import { countRubricCharacters } from '@/utils/scoringStandard';
-import { describeDraftChanges, getRubricDraftFailure, isValidRubricDraftResult } from '@/domain/scoring/aiRubricDraft';
+import {
+  describeDraftChanges, getRubricDraftFailure, isValidRubricDraftResult, LEGACY_BRIEF_MAX_CHARS,
+} from '@/domain/scoring/aiRubricDraft';
 import AiRubricPreview from './AiRubricPreview.vue';
 
 const props = defineProps({
   isCurrent: { type: Function, required: true },
   applyDraft: { type: Function, required: true },
+  briefMaxChars: { type: Number, default: LEGACY_BRIEF_MAX_CHARS },
   submitting: { type: Boolean, default: false },
 });
 const emit = defineEmits(['request-draft']);
 
 const expanded = ref(false);
 const brief = ref('');
+const briefLength = computed(() => countRubricCharacters(brief.value.trim()));
+const briefTooLong = computed(() => briefLength.value > props.briefMaxChars);
 const totalScore = ref(100);
 const includeRubricLevels = ref(true);
 const instruction = ref('');
@@ -150,11 +159,9 @@ function requestDraft(kind, params, options) {
 }
 
 function generate() {
-  if (activeRequest || filling.value || pending.value || props.submitting) return;
-  const value = brief.value.trim();
-  const length = countRubricCharacters(value);
-  if (length < 20 || length > 2000) {
-    failure.value = '请输入 20 至 2000 字的课程或项目简述。';
+  if (activeRequest || filling.value || pending.value || props.submitting || briefTooLong.value) return;
+  if (briefLength.value < 20) {
+    failure.value = `请输入 20 至 ${props.briefMaxChars} 字的课程或项目简述。`;
     return;
   }
   if (!Number.isInteger(totalScore.value) || totalScore.value < 1 || totalScore.value > 100) {
@@ -162,7 +169,7 @@ function generate() {
     return;
   }
   const options = { totalScore: totalScore.value, includeRubricLevels: includeRubricLevels.value };
-  return requestDraft('generate', { brief: value, ...options }, options);
+  return requestDraft('generate', { brief: brief.value.trim(), ...options }, options);
 }
 
 function revise() {
@@ -266,6 +273,14 @@ async function fill() {
 
 .draft-status, .previous-preview {
   color: var(--el-text-color-regular);
+}
+
+.brief-count {
+  width: 100%;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: right;
 }
 
 .draft-error {

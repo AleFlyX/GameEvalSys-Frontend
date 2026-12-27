@@ -12,11 +12,19 @@ const draftRequestConfig = (idempotencyKey, signal) => ({
 export const getAiCapabilities = (signal) =>
   service.get("/ai/capabilities", { params: {}, signal, handleErrorLocally: true });
 
-export const generateRubricDraft = (params, idempotencyKey = generateRequestId(), signal) =>
-  service.post(rubricDraftPath, params, draftRequestConfig(idempotencyKey, signal));
+export const generateRubricDraft = (params, idempotencyKey = generateRequestId(), signal, asTask = false) =>
+  service.post(asTask ? `${rubricDraftPath}/async` : rubricDraftPath, params, draftRequestConfig(idempotencyKey, signal));
 
-export const reviseRubricDraft = (params, idempotencyKey = generateRequestId(), signal) =>
-  service.post(`${rubricDraftPath}/revise`, params, draftRequestConfig(idempotencyKey, signal));
+export const reviseRubricDraft = (params, idempotencyKey = generateRequestId(), signal, asTask = false) =>
+  service.post(`${rubricDraftPath}/revise${asTask ? "/async" : ""}`, params, draftRequestConfig(idempotencyKey, signal));
+
+export const getRubricDraftTask = (taskId, signal) =>
+  service.get(`${rubricDraftPath}/tasks/${encodeURIComponent(taskId)}`, {
+    params: {},
+    signal,
+    handleErrorLocally: true,
+  });
+
 /**
  * 打分模块 API 集合
  * 所有接口路径均基于 /api/v1 基础路径
@@ -135,6 +143,7 @@ export const ScoringApi = {
   getAiCapabilities,
   generateRubricDraft,
   reviseRubricDraft,
+  getRubricDraftTask,
   getScoringStandardsDetails,
   createScoringStandards,
   updateScoringStandards,

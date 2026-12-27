@@ -366,7 +366,9 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 - `scoringStandard.js` 在读写标准时保留指标的 `rubricLevels`。更新已有指标时，缺失或 `null` 保留原分档，`[]` 清空，非空数组整体替换。档位整数端点必须连续覆盖指标。界面显示低档如 `9 ≤ 分数 < 13`、最高档如 `13 ≤ 分数 ≤ 15`，因此 12.99 与 13 属不同档位。表单实时合计指标满分，人工保存允许总分 78 等非百分制标准。
 - `ScoringStdOperation.vue` 在新建窗读取 `GET /ai/capabilities`，只有 `rubricDraft: true` 才显示草稿面板。面板分别管理当前草稿、待接受的调整和已填入的表单。点击填入覆盖手工输入前需要确认，点击原有「确认」才会保存标准。关闭、切换模式或会话使旧窗口的结果失效。
-- `ScoringApi` 通过统一客户端调用两个草稿接口。每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。草稿请求超时 35 秒，面板显示安全错误提示。停止等待会中止浏览器请求，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。
+- 简述按去除首尾空白后的字符数校验，至少 20 字。上限读取 `rubricBriefMaxChars`，最高 8000 字。旧服务未提供时沿用 2000 字。粘贴超过上限的内容时保留原文、提示超出字数并禁止提交草稿。
+- 仅在 `rubricAsync: true` 时，生成和调整走 `/ai/scoring-standards/drafts/async` 和 `/ai/scoring-standards/drafts/revise/async`。如返回 `PENDING`，每隔 1.5 秒串行查询 `/ai/scoring-standards/drafts/tasks/{taskId}`，直至收到同一任务的 `READY` 结果。异步等待含受理请求最多 115 秒。旧服务继续调用同步接口，超时 35 秒。
+- `ScoringApi` 每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。停止等待会中止浏览器请求和轮询，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。评分标准草稿、项目报告、评分复核和作业评分分别提示 `AI_OUTPUT_TRUNCATED`，引导检查对应的输出上限。
 
 **项目统计报告**
 

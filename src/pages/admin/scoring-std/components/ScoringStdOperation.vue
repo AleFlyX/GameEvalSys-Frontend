@@ -15,7 +15,7 @@
       </div>
       <p v-else-if="detailError" role="alert">{{ detailError }}</p>
       <ScoringStdForm v-else-if="context && visible" :key="context.id" ref="formRef" :init-data="standardData"
-        :add-mode="addMode" :editable="addMode || editMode" :ai-enabled="aiEnabled"
+        :add-mode="addMode" :editable="addMode || editMode" :ai-enabled="ai.enabled" :brief-max-chars="ai.briefMaxChars"
         :submitting="isSubmitting" :is-current="context.isCurrent" @request-draft="handleDraftRequest" />
     </template>
     <template #operations>
@@ -38,6 +38,8 @@ import BaseFormModal from '@/components/common/modal/BaseFormModal.vue';
 import ScoringStdForm from './ScoringStdForm.vue';
 
 import { ScoringApi } from '@/api/scoring';
+import { rubricDraftCapabilities } from '@/domain/scoring/aiRubricDraft';
+import { requestRubricDraft } from '../composables/rubricDraftTask';
 import { useScoreStore } from '@/stores/modules/scoreStore';
 import { getSessionEpoch, readSession, subscribeSession } from '@/domain/auth/session';
 import { normalizeScoringId } from '@/utils/scoringStandard';
@@ -70,7 +72,7 @@ const scoreStore = useScoreStore();
 const context = shallowRef(null);
 const loading = ref(false);
 const detailError = ref('');
-const aiEnabled = ref(false);
+const ai = shallowRef(rubricDraftCapabilities());
 const standardData = shallowRef({});
 let nextContext = 0;
 let sessionVersion = 0;
@@ -130,20 +132,18 @@ async function loadStandardDetail(current) {
 async function loadAiCapabilities(current) {
   try {
     const response = await ScoringApi.getAiCapabilities(current.controller.signal);
-    if (current.isCurrent()) aiEnabled.value = response.data?.rubricDraft === true;
+    if (current.isCurrent()) ai.value = rubricDraftCapabilities(response.data);
   } catch {
-    if (current.isCurrent()) aiEnabled.value = false;
+    if (current.isCurrent()) ai.value = rubricDraftCapabilities();
   }
 }
 
-async function handleDraftRequest({ kind, params, key, signal, resolve, reject }) {
-  if (!context.value?.isCurrent() || !aiEnabled.value || !props.addMode) return;
+async function handleDraftRequest(request) {
+  if (!context.value?.isCurrent() || !ai.value.enabled || !props.addMode) return;
   try {
-    const send = kind === 'generate' ? ScoringApi.generateRubricDraft : ScoringApi.reviseRubricDraft;
-    const response = await send(params, key, signal);
-    resolve(response.data);
+    request.resolve(await requestRubricDraft(request, ai.value.asTask));
   } catch (error) {
-    reject(error);
+    request.reject(error);
   }
 }
 
@@ -181,7 +181,7 @@ watch(
     isSubmitting.value = false;
     loading.value = false;
     detailError.value = '';
-    aiEnabled.value = false;
+    ai.value = rubricDraftCapabilities();
     standardData.value = {};
     if (!visible) return;
     if (!activeSession.authenticated || getSessionEpoch() !== activeSession.epoch) {
