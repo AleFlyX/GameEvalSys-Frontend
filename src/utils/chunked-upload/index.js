@@ -1,289 +1,128 @@
-// src/utils/chunked-upload/index.js
-/**
- * 分片上传工具类
- * 支持：
- *  1. Web Worker 并行计算分片哈希（CPU 密集操作）
- *  2. 断点续传（基于 fileHash）
- *  3. 并发控制上传
- *  4. 进度回调
- */
-import HashWorker from './hash-worker.js?worker';
+import { fingerprint } from './fingerprint.js';
 
-// 默认配置
-const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
-const DEFAULT_CONCURRENT = 3;
+const WORKER_IDLE_MS = 30_000;
+
+// 线程可因 CSP、浏览器限制或资源加载失败而没有结果。每处理完一片刷新等待时间。
+async function fingerprintInWorker(file, chunkSize, progress, signal) {
+  const worker = new Worker(new URL('./hash-worker.js', import.meta.url), { type: 'module' });
+  let timer;
+  let abort;
+  try {
+    // 必须等待最终消息，再在 finally 里释放线程。
+    return await new Promise((resolve, reject) => {
+      const armTimer = () => {
+        clearTimeout(timer);
+        timer = setTimeout(reject, WORKER_IDLE_MS);
+      };
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      worker.addEventListener('error', reject);
+      worker.addEventListener('messageerror', reject);
+      worker.addEventListener('message', ({ data }) => {
+        if (data.failed) reject();
+        else if (data.fileHash) resolve(data);
+        else {
+          armTimer();
+          progress(data.progress);
+        }
+      });
+      armTimer();
+      worker.postMessage({ file, chunkSize });
+    });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    worker.terminate();
+  }
+}
 
 export class ChunkedUploader {
   constructor(options = {}) {
     this.file = options.file;
-    this.chunkSize = options.chunkSize || DEFAULT_CHUNK_SIZE;
-    this.concurrent = options.concurrent || DEFAULT_CONCURRENT;
+    this.chunkSize = options.chunkSize || 5 * 1024 * 1024;
+    this.concurrent = options.concurrent || 3;
     this.onProgress = options.onProgress || (() => {});
     this.onChunkHashProgress = options.onChunkHashProgress || (() => {});
     this.onUploadChunkProgress = options.onUploadChunkProgress || (() => {});
     this.onChecking = options.onChecking || (() => {});
     this.onUploading = options.onUploading || (() => {});
-    this.checkUploadedChunksFn = options.checkUploadedChunks || null;
-    this.uploadChunkFn = options.uploadChunk || null;
-
-    this.fileHash = null;
+    this.checkUploadedChunksFn = options.checkUploadedChunks;
+    this.uploadChunkFn = options.uploadChunk;
+    this.controller = new AbortController();
     this.chunks = [];
-    this.uploadedChunks = [];
-    this.isCancelled = false;
-
-    // Worker 池（复用 Worker 避免频繁创建销毁）
-    this.workers = [];
-    this.maxWorkers = Math.min(navigator.hardwareConcurrency || 2, 4);
   }
 
-  /**
-   * 初始化：计算文件总哈希、创建分片信息
-   */
   async init() {
-    // 1. 计算文件总哈希和分片信息
-    const { fileHash, chunks } = await this.computeFileHash();
-    this.fileHash = fileHash;
-    this.chunks = chunks;
-    return { fileHash, chunks };
-  }
-
-  /**
-   * 使用流式 + Worker 计算文件哈希
-   */
-  async computeFileHash() {
-    const file = this.file;
-    const chunkSize = this.chunkSize;
-    const chunkCount = Math.ceil(file.size / chunkSize);
-    // 创建 Worker 池（最多 4 个）
-    for (let i = 0; i < this.maxWorkers; i++) {
-      this.workers.push(new HashWorker());
-    }
-
-    // 结果列表
-    const chunkResults = new Array(chunkCount);
-
-    // 进度回调
-    let processedCount = 0;
-    const updateProgress = () => {
-      processedCount++;
-      this.onChunkHashProgress(Math.round((processedCount / chunkCount) * 100));
-    };
-
-    // 任务队列（并发控制）
-    let taskIndex = 0;
-    const runTask = async (worker) => {
-      while (taskIndex < chunkCount && !this.isCancelled) {
-        const idx = taskIndex++;
-        const start = idx * chunkSize;
-        const end = Math.min(start + chunkSize, file.size);
-
-        // 读取分片数据（ArrayBuffer）
-        const buffer = await this.readFileChunk(file, start, end);
-
-        // 发送到 Worker 计算哈希
-        const hash = await this.computeHashWithWorker(worker, buffer, idx);
-
-        chunkResults[idx] = {
-          index: idx,
-          start,
-          end,
-          size: end - start,
-          hash,
-          blob: file.slice(start, end), // 保留 Blob 用于上传
-        };
-
-        updateProgress();
+    const { file, chunkSize, controller: { signal } } = this;
+    signal.throwIfAborted();
+    let processed = 0;
+    const progress = value => {
+      if (value > processed && !signal.aborted) {
+        processed = value;
+        this.onChunkHashProgress(value);
       }
     };
-
-    // 启动所有 Worker 开始处理
-    await Promise.all(this.workers.map((w) => runTask(w)));
-
-    const fileHash = await this.computeWholeFileHash();
-
-    const chunks = chunkResults.filter(Boolean).sort((a, b) => a.index - b.index);
-    return { fileHash, chunks };
-  }
-
-  async computeWholeFileHash() {
-    const worker = new HashWorker();
-    const chunkCount = Math.ceil(this.file.size / this.chunkSize);
-
+    let result;
     try {
-      for (let index = 0; index < chunkCount; index += 1) {
-        if (this.isCancelled) {
-          throw new Error('Upload cancelled');
-        }
-
-        const start = index * this.chunkSize;
-        const end = Math.min(start + this.chunkSize, this.file.size);
-        const buffer = await this.readFileChunk(this.file, start, end);
-        await this.updateFileHashWithWorker(worker, buffer, false);
-      }
-
-      return this.updateFileHashWithWorker(worker, null, true);
-    } finally {
-      worker.terminate();
+      result = await fingerprintInWorker(file, chunkSize, progress, signal);
+    } catch {
+      signal.throwIfAborted();
+      result = await fingerprint(file, chunkSize, progress, signal);
     }
-  }
-
-  updateFileHashWithWorker(worker, buffer, done) {
-    return new Promise((resolve, reject) => {
-      const onMessage = (e) => {
-        if (e.data.action === 'hash-file-done') {
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          resolve(e.data.payload.hash);
-        } else if (!done && e.data.action === 'hash-file-progress') {
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          resolve();
-        } else if (e.data.action === 'error') {
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          reject(new Error(e.data.payload));
-        }
-      };
-      const onError = (err) => {
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-        reject(err);
-      };
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onError);
-      worker.postMessage({
-        action: 'hash-file-stream',
-        payload: { buffer, done },
-      }, buffer ? [buffer] : []);
+    signal.throwIfAborted();
+    this.fileHash = result.fileHash;
+    this.chunks = result.hashes.map((hash, index) => {
+      const start = index * chunkSize;
+      const end = Math.min(start + chunkSize, file.size);
+      return { index, start, end, size: end - start, hash, blob: file.slice(start, end) };
     });
+    progress(100);
+    return { fileHash: this.fileHash, chunks: this.chunks };
   }
 
-  /**
-   * 读取文件分片为 ArrayBuffer
-   */
-  readFileChunk(file, start, end) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      const blob = file.slice(start, end);
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsArrayBuffer(blob);
-    });
-  }
-
-  /**
-   * 单个分片哈希计算（使用 Worker）
-   */
-  computeHashWithWorker(worker, buffer, index) {
-    return new Promise((resolve, reject) => {
-      const onMessage = (e) => {
-        if (e.data.action === 'hash-chunk-done' && e.data.payload.index === index) {
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          resolve(e.data.payload.hash);
-        } else if (e.data.action === 'error') {
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          reject(new Error(e.data.payload));
-        }
-      };
-      const onError = (err) => {
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-        reject(err);
-      };
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onError);
-      worker.postMessage({
-        action: 'hash-chunk',
-        payload: { buffer, index },
-      }, [buffer]); // 转移所有权避免拷贝
-    });
-  }
-
-  /**
-   * 上传分片（实际项目中替换为真实接口调用）
-   */
-  async uploadChunk(chunk, onProgress) {
-    if (!this.uploadChunkFn) {
-      throw new Error('uploadChunk function is required');
-    }
-    return this.uploadChunkFn(chunk, onProgress);
-  }
-
-  /**
-   * 检查已上传分片（断点续传用）
-   * 实际项目需调用后端接口
-   */
-  async checkUploadedChunks(fileHash) {
-    if (!this.checkUploadedChunksFn) {
-      return [];
-    }
-    return this.checkUploadedChunksFn(fileHash, this.chunks.length);
-  }
-
-  /**
-   * 开始上传
-   */
-  async start(uploadChunkFn) {
-    const fn = uploadChunkFn || this.uploadChunk.bind(this);
-    this.isCancelled = false;
-
-    // 1. 检查已上传分片
+  async start(uploadChunk = this.uploadChunkFn) {
+    const { signal } = this.controller;
+    signal.throwIfAborted();
+    if (!uploadChunk) throw new Error('uploadChunk function is required');
     this.onChecking();
-    const uploadedChunks = (await this.checkUploadedChunks(this.fileHash))
-      .map((item) => Number(item))
-      .filter((item) => Number.isInteger(item));
-    this.uploadedChunks = uploadedChunks;
-
-    // 2. 过滤未上传分片
-    const chunksToUpload = this.chunks.filter((c) => !uploadedChunks.includes(c.index));
+    const existing = await this.checkUploadedChunksFn?.(this.fileHash, this.chunks.length);
+    signal.throwIfAborted();
+    const completed = new Set((existing || []).map(Number));
+    const remaining = this.chunks.filter(c => !completed.has(c.index));
     this.onUploading();
+    const bytes = this.chunks.map(chunk => completed.has(chunk.index) ? chunk.size : 0);
+    let loaded = bytes.reduce((sum, size) => sum + size, 0);
+    const report = () => this.onProgress(Math.round((loaded / this.file.size) * 100), loaded);
+    if (loaded > 0) report();
 
-    // 3. 并发上传
-    const totalChunks = this.chunks.length;
-    let completedCount = uploadedChunks.length;
-
-    const onChunkComplete = () => {
-      completedCount++;
-      this.onProgress(Math.round((completedCount / totalChunks) * 100));
-    };
-
-    let uploadIndex = 0;
-    const uploadTask = async () => {
-      while (uploadIndex < chunksToUpload.length && !this.isCancelled) {
-        const chunk = chunksToUpload[uploadIndex++];
-        await fn(chunk, (progress) => {
-          this.onUploadChunkProgress(chunk.index, progress);
-        });
-        onChunkComplete();
+    let next = 0;
+    const send = async () => {
+      while (next < remaining.length) {
+        signal.throwIfAborted();
+        const { index, size } = remaining[next++];
+        const progress = percent => {
+          if (signal.aborted) return;
+          const value = Math.min(size, Math.round(size * percent / 100));
+          if (value <= bytes[index]) return;
+          loaded += value - bytes[index];
+          bytes[index] = value;
+          this.onUploadChunkProgress(index, percent);
+          report();
+        };
+        await uploadChunk(this.chunks[index], progress);
+        progress(100);
       }
     };
-
-    // 启动 concurrent 个并发任务
-    const workers = [];
-    for (let i = 0; i < this.concurrent; i++) {
-      workers.push(uploadTask());
-    }
-    await Promise.all(workers);
-
-    if (this.isCancelled) throw new Error('Upload cancelled');
+    await Promise.all(Array.from({ length: Math.min(this.concurrent, remaining.length) }, send));
+    signal.throwIfAborted();
   }
 
-  /**
-   * 取消上传
-   */
   cancel() {
-    this.isCancelled = true;
+    this.controller.abort();
   }
 
-  /**
-   * 销毁
-   */
   destroy() {
-    this.isCancelled = true;
-    this.workers.forEach((w) => w.terminate());
-    this.workers = [];
+    this.cancel();
   }
 }
 
