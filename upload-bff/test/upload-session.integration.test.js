@@ -1,6 +1,8 @@
+import "../scripts/local-test-storage.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
 import { unlink } from "node:fs/promises";
 import jwt from "jsonwebtoken";
@@ -130,16 +132,21 @@ test("chunk upload is scoped by upload session and merge is idempotent", async (
       state: "uploading",
     });
 
-    const mergeRequest = () => fetch(`${baseUrl}/api/upload/merge`, {
+    const mergeRequest = (token = ownerToken) => fetch(`${baseUrl}/api/upload/merge`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${ownerToken}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ uploadId }),
     });
-    const firstMerge = await mergeRequest();
+    const [firstMerge, overlap, forbidden] = await Promise.all([
+      mergeRequest(), mergeRequest(), mergeRequest(anotherToken),
+    ]);
     const firstResult = await firstMerge.json();
+    assert.equal(forbidden.status, 404);
+    assert.equal(overlap.status, 200);
+    assert.ok(isDeepStrictEqual(await overlap.json(), firstResult));
     const secondMerge = await mergeRequest();
     const secondResult = await secondMerge.json();
 

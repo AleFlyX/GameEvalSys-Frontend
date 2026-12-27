@@ -23,6 +23,12 @@
 - 观察到的历史遗留：存在一个 queued CD run（run `51305256494`，由 2026-12-23 的 CI 触发，因无可用 runner 一直排队）。本文档编写时**未取消、未触发、未修改**任何 run；是否取消/保留由发布负责人（Lead）决定。若恢复 runner，该 run 可能自动开始部署旧提交，**恢复 runner 前应先确认取消或重新触发**。
 - CD workflow 的 YAML/脚本逻辑（来源校验、SHA 对齐、artifact 校验、标签校验）已在本地静态/脚本级验证（actionlint、YAML 解析、Compose config、mock 单测、元数据脚本），但**未在真实 GitHub Actions/runner 上执行**；详见 `docs/dev/ci-cd-alignment.md` 与 `docs/dev/ci-baseline.md`。不要声称自动 CD/回滚已验证。
 
+## 作业存储切换检查
+
+- 部署前确认 Java 已启用 S3 且能读历史作业。完成后端全量复制与回读后，两端重建均额外加载 `compose.objects-only.yml`。此时不挂载原件卷，临时卷仍须保留。保存当前 Compose 文件参数、私有桶和临时卷配置。仅 BFF 使用写入账号，按[手动部署](../../deploy/manual/README.md)加载独立环境文件。
+- 部署后用合成作业验证直传、分片、回执、正式提交、授权下载与哈希。在存储断连演练中，检查写入失败返回 503 且未签回执。
+- 如需回滚写入，先在 Java 侧移除 `compose.objects-only.yml`，恢复旧路径的本地读取并确认共享卷可读。再在 BFF 侧移除该文件并切回本地写入。若本地卷不通，暂停上传并恢复存储。保留 Java 双读、原桶、旧目录和会话卷，直至没有对象引用、未完成或可续签的回执。
+
 ## 1. 版本标识与事实来源
 
 前端发布版本**不是** `package.json` 的 `version`（当前为 `0.0.0`），而是以下一组可追溯标识：
@@ -55,7 +61,7 @@
 | CD compose | `deploy/cd/docker-compose.yml` | 镜像 `gameevaluate-frontend:latest`、容器 `gameevaluate-frontend`、端口 `8999:8080`、`env_file: /opt/gameevaluate-cd/.env`、revision/run-id 标签；`build.context: ../..`，`dockerfile: deploy/cd/Dockerfile` |
 | CD nginx | `deploy/cd/nginx.conf` | 模板变量见 `deploy/cd/.env.template`；`/api/v1/` rewrite 到 `NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8899`）；SSE `/api/v1/admin/monitor/stream` 单独关闭缓冲；`try_files $uri $uri/ /index.html`；**无 `/api/upload/` 代理、无 BFF** |
 | CD Dockerfile | `deploy/cd/Dockerfile` | `nginxinc/nginx-unprivileged:1.29-alpine`；只拷贝 `deploy/cd/nginx.conf` 与 `deploy/cd/dist`；暴露 8080 |
-| manual compose | `deploy/manual/docker-compose.yml` | 服务 `gameevaluate-frontend`（`8999:80`）+ `gameevaluate-upload-bff`（`3001:3001`）；`env_file: .env`；卷 `gameevaluate-upload-data`、`gameevaluate-upload-temp` |
+| manual compose | `deploy/manual/docker-compose.yml` | 服务 `gameevaluate-frontend`（`8999:80`）+ `gameevaluate-upload-bff`（`3001:3001`）；BFF 使用 `env_file: .env`，Nginx 只接收模板所需变量。卷 `gameevaluate-upload-data`、`gameevaluate-upload-temp` |
 | manual nginx | `deploy/manual/nginx.conf` | 额外含 `client_max_body_size`、`/api/upload/` → `NGINX_UPLOAD_BFF_UPSTREAM`（默认 `http://gameevaluate-upload-bff:3001`）；后端模板默认 `http://host.docker.internal:8080`；SSE 单独关闭缓冲 |
 | manual Dockerfile | `deploy/manual/Dockerfile` | `node:20-alpine` 构建 → `nginx:1.28-alpine` 运行时；默认 npm 源 `registry.npmmirror.com` |
 | 环境文件 | `/opt/gameevaluate-cd/.env`（cd，宿主机固定路径）、`deploy/manual/.env`（manual） | 不入库；含 Nginx 运行时变量（manual 另含 BFF 变量与密钥）；参考 `.env.template`、`upload-bff/.env.example`、`deploy/runner-permission-guide.md` |
@@ -73,7 +79,7 @@
 | 不同构建的 `index.html` 与 `assets/` | ❌ 禁止 | `index.html` 引用的带 hash 资源必须与 `assets/` 同源同构建；混用会导致资源缺失/白屏 |
 | `deploy/cd` 静态前端 + 上传功能 | ⚠️ 不完整 | `deploy/cd` 无 BFF、无 `/api/upload/` 代理；若启用作业提交，需改为 `deploy/manual` 或额外部署/代理 BFF（当前 `deploy/cd/nginx.conf` 不会代理上传请求） |
 | `deploy/manual` 前端 + 旧/新 `upload-bff` | ⚠️ 需对齐 | 前端/BFF 通过 `/session`、`/check`（`uploadId`+`projectId`+`fileType`）、`/chunk`、`/direct`、`/merge` 交互，direct/merge 返回 `fileReceipt`；Java `/submissions` 接收 `fileReceipt`/`pptReceipt`。旧版 BFF（不签发回执或不支持会话）与新版前后端不兼容 |
-| `deploy/manual` 未配置 `FILE_RECEIPT_SECRET` | ❌ 上传失败 | BFF 签发回执返回 503 `FILE_RECEIPT_SECRET_INVALID`；`deploy/manual/.env.template` 当前未含该变量，需在 `.env` 补充 |
+| `deploy/manual` 未配置 `FILE_RECEIPT_SECRET` | ❌ 上传失败 | BFF 签发回执返回 503 `FILE_RECEIPT_SECRET_INVALID`；`deploy/manual/.env.template` 中该值留空，需在 `.env` 填写 |
 | `deploy/cd` 与 `deploy/manual` 同时运行 | ❌ 冲突 | 同镜像名/容器名/宿主机端口 8999；同一宿主机只能选其一 |
 | F02 之前的旧 CI run/artifact | ❌ CD 拒绝 | 旧 artifact 无 `build-meta.json`；只能回滚代码后重新走 CI，或按 manual 方式重新构建（见 5.4） |
 | 超过 30 天的 artifact | ❌ 不可下载 | `build-output` 保留 30 天；更早版本需重新构建或使用保留的本地产物（若有） |

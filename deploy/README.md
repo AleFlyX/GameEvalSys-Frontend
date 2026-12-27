@@ -59,14 +59,14 @@ CD 会重新校验该 run（可信仓库、`push`、`main`、`success`、`head_r
 
 - 公共：`NGINX_LISTEN_PORT`、`NGINX_SERVER_NAME`、`NGINX_REAL_IP_FROM`、`NGINX_REAL_IP_HEADER`、`NGINX_REAL_IP_RECURSIVE`、`NGINX_KEEPALIVE_TIMEOUT`、`NGINX_SERVER_TOKENS`、`NGINX_GZIP`、`NGINX_GZIP_TYPES`、`NGINX_GZIP_MIN_LENGTH`、`NGINX_BACKEND_UPSTREAM`、`NGINX_PROXY_CONNECT_TIMEOUT`、`NGINX_PROXY_SEND_TIMEOUT`、`NGINX_PROXY_READ_TIMEOUT`
 - manual 额外：`NGINX_CLIENT_MAX_BODY_SIZE`、`NGINX_UPLOAD_BFF_UPSTREAM`、`NGINX_UPLOAD_PROXY_TIMEOUT`
-- manual 的 BFF 变量：`PORT`、`JAVA_BACKEND_URL`、`JAVA_CALLBACK_PATH`、`UPLOAD_DIR`、`TEMP_DIR`、`CALLBACK_QUEUE_FILE`、`MAX_FILE_SIZE`、`DIRECT_UPLOAD_LIMIT`、`CHUNK_SIZE`、`RATE_LIMIT_WINDOW_MS`、`RATE_LIMIT_MAX`、`AUTH_MODE`、`JWT_SECRET`、`CORS_ORIGIN`、`CALLBACK_TIMEOUT_MS` 以及回执签发所需的 `FILE_RECEIPT_SECRET`/`FILE_RECEIPT_TTL_SECONDS`/`FILE_RECEIPT_ISSUER`/`FILE_RECEIPT_AUDIENCE`（后四项在 `upload-bff/.env.example` 中定义，`deploy/manual/.env.template` 当前未包含）。
+- manual 的 BFF 变量：`PORT`、`JAVA_BACKEND_URL`、`JAVA_CALLBACK_PATH`、`UPLOAD_DIR`、`TEMP_DIR`、`CALLBACK_QUEUE_FILE`、`MAX_FILE_SIZE`、`DIRECT_UPLOAD_LIMIT`、`CHUNK_SIZE`、`RATE_LIMIT_WINDOW_MS`、`RATE_LIMIT_MAX`、`AUTH_MODE`、`JWT_SECRET`、`CORS_ORIGIN`、`CALLBACK_TIMEOUT_MS` 以及回执签发所需的 `FILE_RECEIPT_SECRET`/`FILE_RECEIPT_TTL_SECONDS`/`FILE_RECEIPT_ISSUER`/`FILE_RECEIPT_AUDIENCE`（见 `deploy/manual/.env.template` 和 `upload-bff/.env.example`）。
 
 注意事项：
 
 - 模板变量的值必须完整匹配 `nginx.conf` 中出现的 `${...}`，不要随意删减；改后端地址、监听端口、真实客户端 IP 信任源或上传代理时，编辑对应目录的 `.env`（从 `.env.template` 复制），修改后需重新创建容器生效。
 - `deploy/cd` 的 `env_file` 固定为 `/opt/gameevaluate-cd/.env`，由 CD runner 宿主机维护；不要提交到仓库。`deploy/manual` 使用 `deploy/manual/.env`。
 - `deploy/cd` 不含 `/api/upload/` 代理与 BFF：若启用作业提交上传，需改用 `deploy/manual` 或另行部署并代理 BFF（当前 `deploy/cd/nginx.conf` 不会转发 `/api/upload/`，请求会落到 SPA 的 `index.html`）。
-- `deploy/manual/.env.template` 缺少 `FILE_RECEIPT_SECRET` 等回执配置；BFF 签发文件回执时要求 `FILE_RECEIPT_SECRET` 至少 32 字符，否则 direct/merge 返回 503 `FILE_RECEIPT_SECRET_INVALID`。部署前必须在 `.env` 中补充随机密钥（只放宿主机，不入库）。
+- `deploy/manual/.env.template` 将 `FILE_RECEIPT_SECRET` 留空。BFF 签发文件回执时要求 `FILE_RECEIPT_SECRET` 至少 32 字符，否则 direct/merge 返回 503 `FILE_RECEIPT_SECRET_INVALID`。部署前必须在 `.env` 中补充随机密钥（只放宿主机，不入库）。
 - `package.json`/`package-lock.json` 的基础设施变更（Node 版本、锁文件源、脚本）见 `docs/dev/ci-baseline.md`（由 `frontend-infra` 输出）；本目录文档不重复其细节。
 
 ## 镜像与 npm 源

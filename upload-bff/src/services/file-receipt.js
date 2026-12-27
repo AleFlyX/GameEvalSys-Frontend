@@ -10,14 +10,17 @@ function requireReceiptConfiguration() {
   }
 }
 
-export function issueFileReceipt(manifest, file) {
+export function requireReceiptSigner(manifest) {
   requireReceiptConfiguration();
   if (manifest.userId === null || manifest.userId === undefined) {
     throw createHttpError(503, "Upload session has no verified user", [
       { code: "FILE_RECEIPT_USER_UNAVAILABLE", uploadId: manifest.uploadId },
     ]);
   }
+}
 
+export function issueFileReceipt(manifest, file) {
+  requireReceiptSigner(manifest);
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + config.fileReceiptTtlSeconds * 1000);
   const fileReceipt = jwt.sign(

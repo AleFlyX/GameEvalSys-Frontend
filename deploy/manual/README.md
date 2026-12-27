@@ -8,6 +8,22 @@
 >
 > 发布/回滚的完整步骤和产物兼容关系见 [docs/operations/release-rollback.md](../../docs/operations/release-rollback.md)。
 
+## 可选的 S3 存储
+
+默认写本地卷。若使用后端仓库 `deploy/rustfs` 初始化的同机私有桶，先升级 Java 并保留旧文件读取，再将下方命令用于部署与以后每次重建。先按下一节准备业务 `.env`。仅向 BFF 注入写入账号，Nginx 只接收模板使用的 `NGINX_*` 变量。
+
+```bash
+cd deploy/manual
+docker compose --env-file .env --env-file "$HOME/.gameeval-storage/writer.env" \
+  -f docker-compose.yml -f compose.rustfs.yml up -d --build
+```
+
+内置 RustFS 全量切换前，可在共同父目录运行 `python3 GameEvalSys-Backend/deploy/rustfs/preflight.py` 检查两端配置。先按后端手册设置 `STORE_DIR` 和只读账号。
+
+后端执行 `deploy/docker-single/migrate.sh all` 全量验收并切换后，在上面的 `up` 前增加 `-f compose.objects-only.yml`，解除原件卷挂载并保留临时卷。旧卷作为回退备份，不要使用 `down -v`。完整步骤见后端 `deploy/rustfs/README.md`。
+
+外部 S3 使用相同变量和单独的写入凭据，去掉 `-f compose.rustfs.yml`。详见 [BFF 存储配置](../../upload-bff/README.md)。新写入不依赖本地原文件卷，分片和会话仍依赖临时卷。保留历史卷，勿让 Nginx 直接公开文件。重建后用合成文件完成提交和授权下载，`/readyz` 不探测桶权限。
+
 ## 用法
 
 ```bash
@@ -40,10 +56,10 @@ docker compose up -d --build --remove-orphans
 - Nginx：`NGINX_LISTEN_PORT`、`NGINX_SERVER_NAME`、`NGINX_REAL_IP_*`、`NGINX_KEEPALIVE_TIMEOUT`、`NGINX_SERVER_TOKENS`、`NGINX_GZIP*`、`NGINX_CLIENT_MAX_BODY_SIZE`（`600m`）、`NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8080`）、`NGINX_UPLOAD_BFF_UPSTREAM`（默认 `http://gameevaluate-upload-bff:3001`）、`NGINX_PROXY_*`、`NGINX_UPLOAD_PROXY_TIMEOUT`（`3600s`）。
 - BFF：`PORT`、`JAVA_BACKEND_URL`、`JAVA_CALLBACK_PATH`、`UPLOAD_DIR`、`TEMP_DIR`、`CALLBACK_QUEUE_FILE`、`MAX_FILE_SIZE`、`DIRECT_UPLOAD_LIMIT`、`CHUNK_SIZE`、`RATE_LIMIT_WINDOW_MS`、`RATE_LIMIT_MAX`、`AUTH_MODE`、`JWT_SECRET`、`CORS_ORIGIN`、`CALLBACK_TIMEOUT_MS`。
 
-**部署前必须补齐**（模板尚未包含，参考 `upload-bff/.env.example`）：
+**部署前填写回执密钥**，并核对模板中的签发方、接收方和有效期。
 
 ```env
-# 文件回执签名密钥：随机生成，至少 32 字符；建议与 JWT_SECRET 不同，只存宿主机/密钥管理
+# 文件回执签名密钥：随机生成，至少 32 字符；与 JWT_SECRET 分开生成，只存宿主机/密钥管理
 FILE_RECEIPT_SECRET=<replace-with-random-secret-at-least-32-chars>
 FILE_RECEIPT_TTL_SECONDS=1800
 FILE_RECEIPT_ISSUER=upload-bff

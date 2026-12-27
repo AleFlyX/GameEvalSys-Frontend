@@ -1,10 +1,11 @@
 import path from "node:path";
-import { once } from "node:events";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
+import { createReadStream } from "node:fs";
+import { open, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { config } from "../config/index.js";
 import { badRequest } from "../utils/http-error.js";
 import { createUploadId, hashBuffer, hashFile } from "../utils/hash.js";
+import { putSubmission } from "./object-store.js";
 import { ensureDir } from "../utils/fs.js";
 
 const CHUNK_FILE_PATTERN = /^chunk-(\d+)\.part$/;
@@ -139,26 +140,24 @@ export async function getChunkStats(uploadId, totalChunks) {
   return { uploadedChunks, missingChunks };
 }
 
-/**
- * 保存直接上传的文件
- * @param {Object} param0
- * @returns {Promise<{ fileName: string, absolutePath: string, filePath: string, size: number }>}
- */
-export async function saveDirectFile({ originalFileName, buffer }) {
+function destination(originalFileName) {
   const { yyyy, mm, dd } = dateParts();
-  const uploadDir = path.join(config.uploadDir, yyyy, mm, dd);
-  await ensureDir(uploadDir);
-
   const fileName = createStoredFileName(originalFileName);
-  const absolutePath = path.join(uploadDir, fileName);
-  await writeFile(absolutePath, buffer);
+  return { fileName, relativePath: `${yyyy}/${mm}/${dd}/${fileName}` };
+}
 
-  return {
-    fileName,
-    absolutePath,
-    filePath: `/uploads/${yyyy}/${mm}/${dd}/${fileName}`,
-    size: buffer.length,
-  };
+export async function saveDirectFile({ originalFileName, buffer, fileHash }) {
+  const { fileName, relativePath } = destination(originalFileName);
+  const size = buffer.length;
+  if (config.storage.mode === "s3") {
+    const filePath = await putSubmission(relativePath, buffer, size, fileHash);
+    return { fileName, filePath, size };
+  }
+
+  const absolutePath = path.join(config.uploadDir, relativePath);
+  await ensureDir(path.dirname(absolutePath));
+  await writeFile(absolutePath, buffer, { flag: "wx" });
+  return { fileName, absolutePath, filePath: `/uploads/${relativePath}`, size };
 }
 
 /**
@@ -211,45 +210,45 @@ export async function mergeChunks({
     ]);
   }
 
-  const { yyyy, mm, dd } = dateParts();
-  const uploadDir = path.join(config.uploadDir, yyyy, mm, dd);
-  await mkdir(uploadDir, { recursive: true });
+  const { fileName, relativePath } = destination(originalFileName);
+  const remote = config.storage.mode === "s3";
+  const absolutePath = remote
+    ? path.join(config.tempDir, "merges", fileName)
+    : path.join(config.uploadDir, relativePath);
+  await ensureDir(path.dirname(absolutePath));
 
-  const fileName = createStoredFileName(originalFileName);
-  const absolutePath = path.join(uploadDir, fileName);
-  const output = createWriteStream(absolutePath, { flags: "wx" });
-  let size = 0;
-
-  try {
+  async function* parts() {
     for (let index = 0; index < totalChunks; index += 1) {
-      const source = await ensureChunkReadable(uploadId, index);
-      const info = await stat(source);
-      size += info.size;
-      for await (const data of createReadStream(source)) {
-        if (!output.write(data)) {
-          await once(output, "drain");
-        }
-      }
+      yield* createReadStream(await ensureChunkReadable(uploadId, index));
     }
-  } finally {
-    output.end();
-    await once(output, "close");
   }
 
-  const mergedHash = await hashFile(absolutePath);
-  if (size !== fileSize || mergedHash !== fileHash) {
-    await unlink(absolutePath);
-    throw badRequest("Merged file integrity check failed", [
-      {
+  const handle = await open(absolutePath, "wx", remote ? 0o600 : 0o666);
+  let retain = false;
+  try {
+    await pipeline(parts(), handle.createWriteStream());
+    const { size } = await stat(absolutePath);
+    const mergedHash = await hashFile(absolutePath);
+    if (size !== fileSize || mergedHash !== fileHash) {
+      throw badRequest("Merged file integrity check failed", [{
         code: "MERGED_FILE_INTEGRITY_MISMATCH",
-        expectedHash: fileHash,
-        actualHash: mergedHash,
-        expectedSize: fileSize,
-        actualSize: size,
-      },
-    ]);
-  }
+        expectedHash: fileHash, actualHash: mergedHash,
+        expectedSize: fileSize, actualSize: size,
+      }]);
+    }
 
+    const filePath = remote
+      ? await putSubmission(relativePath, createReadStream(absolutePath), size, mergedHash)
+      : `/uploads/${relativePath}`;
+    retain = !remote;
+    return { fileName, filePath, size, fileHash: mergedHash };
+  } finally {
+    if (!retain) await unlink(absolutePath);
+  }
+}
+
+// Only remove the source files after both storage and the signed manifest succeeded.
+export async function deleteChunks(uploadId, totalChunks) {
   for (let index = 0; index < totalChunks; index += 1) {
     const target = chunkPath(uploadId, index);
     try {
@@ -260,12 +259,4 @@ export async function mergeChunks({
       }
     }
   }
-
-  return {
-    fileName,
-    absolutePath,
-    filePath: `/uploads/${yyyy}/${mm}/${dd}/${fileName}`,
-    size,
-    fileHash: mergedHash,
-  };
 }
