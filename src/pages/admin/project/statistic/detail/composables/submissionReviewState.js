@@ -1,3 +1,12 @@
+export function reviewErrorText(error, fallback) {
+  if (Number(error?.response?.status ?? error?.code) === 409) {
+    return "当前复核请求无法继续。请重新查询样本范围。";
+  }
+  return (error?.response?.data ?? error)?.data?.errorCode === "AI_OUTPUT_TRUNCATED"
+    ? "AI 复核输出已截断，请联系管理员检查复核输出上限。"
+    : fallback;
+}
+
 export function reviewGroups(capabilities, data) {
   if (capabilities?.submissionReview !== true || !Array.isArray(data)) return [];
   return data.filter(

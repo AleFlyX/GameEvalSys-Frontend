@@ -4,6 +4,7 @@ import {
   hasCurrentReviewBasis,
   revalidatedReview,
   reviewGroups,
+  reviewErrorText,
 } from "@/pages/admin/project/statistic/detail/composables/submissionReviewState";
 
 const basis = {
@@ -15,6 +16,14 @@ const basis = {
 };
 
 describe("submission review", () => {
+  it("复核结果截断时明确说明原因，其他错误保留原提示", () => {
+    const truncated = { data: { errorCode: "AI_OUTPUT_TRUNCATED" } };
+    expect(reviewErrorText({ response: { status: 422, data: truncated } }, "失败")).toContain("截断");
+    expect(reviewErrorText(truncated, "失败")).toContain("截断");
+    expect(reviewErrorText({ code: 409 }, "失败")).toContain("重新查询样本范围");
+    expect(reviewErrorText(new Error("内部消息"), "失败")).toBe("失败");
+  });
+
   it("requires an exact capability and at least one string-ID group", () => {
     const groups = [{ groupId: basis.groupId, groupName: "合成作品组" }];
     expect(reviewGroups({ submissionReview: true }, groups)).toEqual(groups);
