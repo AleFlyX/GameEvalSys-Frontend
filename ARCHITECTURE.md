@@ -426,7 +426,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 同一标签页内，`submissionUploadStore` 按项目保留活跃传输和未提交回执。切换路由不会终止上传。取消任务、切换身份或退出会释放任务，回执到期后提示重试。文件和回执仅在内存中保留，刷新或关闭标签页后需重新选择文件。
 
-教师在 `/scoring/submissions` 查看批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`，不直接打开存储路径。
+教师在 `/scoring/submissions` 查看批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`。保存前分片计算 SHA-256 并与详情中的哈希核对，防止重交后按旧文件名保存不同内容。
 
 ### 8.2 `upload-bff/` 服务
 

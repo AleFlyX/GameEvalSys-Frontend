@@ -343,6 +343,12 @@ export const getGradingSubmissionList = (params = {}) => {
   return service.get('/submissions/grading-list', { params: defaultParams });
 };
 
+export function getSubmissionFile(path, isSessionCurrent) {
+  return service.get(path, {
+    responseType: 'blob', timeout: 300000, handleErrorLocally: true, isSessionCurrent,
+  });
+}
+
 export const getSubmissionDetail = (submissionId) => {
   return service.get(`/submissions/${submissionId}`);
 };

@@ -17,7 +17,7 @@
 import { computed, ref } from 'vue';
 import { Download } from '@element-plus/icons-vue';
 import { useMessage } from '@/composables/useMessage';
-import { downloadSubmissionFile } from '@/domain/submissionDownload';
+import { downloadSubmissionFile } from '@/utils/submissionDownload';
 
 const props = defineProps({ record: { type: Object, required: true } });
 const busy = ref('');

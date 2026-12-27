@@ -36,6 +36,15 @@ async function fingerprintInWorker(file, chunkSize, progress, signal) {
   }
 }
 
+export async function fingerprintBlob(file, chunkSize, progress = () => {}, signal = new AbortController().signal) {
+  try {
+    return await fingerprintInWorker(file, chunkSize, progress, signal);
+  } catch {
+    signal.throwIfAborted();
+    return fingerprint(file, chunkSize, progress, signal);
+  }
+}
+
 export class ChunkedUploader {
   constructor(options = {}) {
     this.file = options.file;
@@ -62,13 +71,7 @@ export class ChunkedUploader {
         this.onChunkHashProgress(value);
       }
     };
-    let result;
-    try {
-      result = await fingerprintInWorker(file, chunkSize, progress, signal);
-    } catch {
-      signal.throwIfAborted();
-      result = await fingerprint(file, chunkSize, progress, signal);
-    }
+    const result = await fingerprintBlob(file, chunkSize, progress, signal);
     signal.throwIfAborted();
     this.fileHash = result.fileHash;
     this.chunks = result.hashes.map((hash, index) => {

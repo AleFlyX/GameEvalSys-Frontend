@@ -364,7 +364,7 @@ import {
   submissionApi,
 } from '@/api/submission';
 import { prepareSubmission } from '@/domain/submissionFiles';
-import { downloadSubmissionFile } from '@/domain/submissionDownload';
+import { downloadSubmissionFile } from '@/utils/submissionDownload';
 import { trackSessionOwner } from '@/domain/auth/session';
 import { uploadPercent, useSubmissionUploadStore } from '@/stores/modules/submissionUploadStore';
 import { transferSubmissionFile } from './transferSubmissionFile';
