@@ -1,110 +1,70 @@
 <template>
-    <el-form label-position="top" class="score-panel">
-        <div v-if="form.dimensionScores.length" class="dimension-list">
-            <el-form-item v-for="dimension in form.dimensionScores"
-                :key="dimension.dimensionId || dimension.dimensionName"
-                :label="dimension.dimensionName || dimension.name">
-                <div class="slider-row">
-                    <el-slider v-model="dimension.score" :min="Number(dimension.minScore) || 0"
-                        :max="Number(dimension.maxScore) || 100" />
-                    <span>{{ dimension.score }} / {{ dimension.maxScore || 100 }}</span>
-                </div>
-            </el-form-item>
-        </div>
-        <el-empty v-else description="暂无评分维度，提交总分和评语即可" />
-
-        <el-form-item label="总分">
-            <el-input-number v-model="form.totalScore" :min="0" :max="form.maxScore || 100" :precision="1" />
-            <span class="max-score">满分 {{ form.maxScore || 100 }}</span>
-        </el-form-item>
-        <el-form-item label="评语">
-            <el-input v-model="form.comment" type="textarea" :rows="3" maxlength="500" show-word-limit resize="none" />
-        </el-form-item>
-        <div class="actions">
-            <el-button @click="$emit('save-draft', buildPayload())">暂存</el-button>
-            <el-button type="primary" :loading="submitting"
-                @click="$emit('submit-score', buildPayload())">提交评分</el-button>
-        </div>
-    </el-form>
+  <section class="teacher-score">
+    <header>
+      <h2>教师评分</h2>
+      <el-button v-if="canAdopt" type="primary" plain :disabled="busy" @click="$emit('adopt')">采纳 AI 评分</el-button>
+    </header>
+    <div v-if="record.status === 'scored'" class="final">已确认 {{ record.finalScore }} 分</div>
+    <div v-if="hasItems" class="item-info">
+      <p>已采纳 {{ form.dimensionScores.length }} 项。可在对应指标下调整给分，总分自动更新。</p>
+      <el-button type="primary" link :disabled="busy" @click="$emit('manual')">改为只评总分</el-button>
+    </div>
+    <div class="field">
+      <label for="teacher-total">总分</label>
+      <div class="total-field">
+        <el-input-number id="teacher-total" :model-value="form.totalScore" :min="0" :max="maxScore" :precision="2"
+          :disabled="busy || hasItems" controls-position="right" @update:model-value="$emit('total', $event)" />
+        <span>/ {{ maxScore }}</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="teacher-feedback">教师评语</label>
+      <el-input id="teacher-feedback" :model-value="form.comment" type="textarea" :rows="5" :maxlength="1000"
+        :disabled="busy" show-word-limit placeholder="填写对这份作业的反馈" @input="$emit('comment', $event)" />
+    </div>
+    <p class="hint" role="status">{{ disabledReason || (record.status === 'scored'
+      ? '提交后将更新已确认的成绩。' : '提交后学生可以查看最终成绩。') }}</p>
+    <div class="actions">
+      <el-button v-if="record.status !== 'scored'" :disabled="!!disabledReason" :loading="saving === 'draft'"
+        @click="$emit('save', 'draft')">暂存</el-button>
+      <el-button type="primary" :disabled="!!disabledReason" :loading="saving === 'final'"
+        @click="$emit('save', 'final')">{{ record.status === 'scored' ? '更新评分' : '提交评分' }}</el-button>
+    </div>
+  </section>
 </template>
 
 <script setup>
-import { nextTick, reactive, watch } from 'vue';
+import { computed } from 'vue';
 
 const props = defineProps({
-    modelValue: { type: Object, default: () => ({}) },
-    submitting: { type: Boolean, default: false }
+  record: { type: Object, required: true },
+  form: { type: Object, required: true },
+  maxScore: { type: Number, required: true },
+  saving: { type: String, default: '' },
+  canAdopt: Boolean,
 });
-
-const emit = defineEmits(['update:modelValue', 'save-draft', 'submit-score']);
-
-const form = reactive({ dimensionScores: [], totalScore: 0, maxScore: 100, comment: '' });
-// 父组件（如采纳 AI 评分）与本地表单共用同一份分数对象。同步父值时不回写，
-// 避免 modelValue -> form -> update:modelValue -> modelValue 的循环更新。
-let applyingParentValue = false;
-
-watch(
-    () => props.modelValue,
-    (value) => {
-        if (applyingParentValue) return;
-        applyingParentValue = true;
-        form.dimensionScores = Array.isArray(value?.dimensionScores)
-            ? value.dimensionScores.map((item) => ({
-                ...item,
-                score: Number(item.score) || 0,
-                minScore: Number(item.minScore) || 0,
-                maxScore: Number(item.maxScore) || 100,
-            }))
-            : [];
-        form.totalScore = Number(value?.totalScore) || form.dimensionScores.reduce((sum, item) => sum + (Number(item.score) || 0), 0);
-        form.maxScore = Number(value?.maxScore) || form.dimensionScores.reduce((sum, item) => sum + (Number(item.maxScore) || 0), 0) || 100;
-        form.comment = value?.comment || '';
-        nextTick(() => {
-            applyingParentValue = false;
-        });
-    },
-    { immediate: true, deep: true }
-);
-
-watch(
-    form,
-    () => {
-        if (applyingParentValue) return;
-        emit('update:modelValue', buildPayload());
-    },
-    { deep: true }
-);
-
-const buildPayload = () => ({
-    dimensionScores: form.dimensionScores.map((item) => ({ ...item })),
-    totalScore: form.totalScore,
-    maxScore: form.maxScore,
-    comment: form.comment,
+defineEmits(['adopt', 'manual', 'total', 'comment', 'save']);
+const hasItems = computed(() => props.form.dimensionScores.length > 0);
+const busy = computed(() => !!props.saving);
+const disabledReason = computed(() => {
+  if (busy.value) return '正在保存，请稍候。';
+  if (props.form.dimensionScores.some(item => !Number.isFinite(item.score))) return '请补齐各项教师给分。';
+  const total = props.form.totalScore;
+  if (!Number.isFinite(total) || total < 0 || total > props.maxScore) return '请输入 0 到 ' + props.maxScore + ' 之间的分数。';
+  return '';
 });
 </script>
 
 <style scoped>
-.score-panel {
-    display: grid;
-    gap: 6px;
-}
-
-.slider-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 88px;
-    align-items: center;
-    gap: 16px;
-    width: 100%;
-}
-
-.max-score {
-    margin-left: 12px;
-    color: var(--text-secondary);
-}
-
-.actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 12px;
-}
+.teacher-score, .field { display: grid; gap: 16px; }
+.field { gap: 8px; font-weight: 500; }
+header, .actions, .total-field { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.total-field { justify-content: flex-start; }
+h2, p { margin: 0; }
+h2 { font-size: 17px; }
+.hint, .item-info { line-height: 1.65; color: var(--text-secondary); }
+.item-info, .final { background: var(--el-fill-color-light); border-radius: 8px; padding: 12px; }
+.final { color: var(--el-color-success); font-weight: 600; }
+.actions { justify-content: flex-end; }
+.actions :deep(.el-button + .el-button) { margin: 0; }
 </style>
