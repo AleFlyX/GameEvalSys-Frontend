@@ -88,6 +88,7 @@ export const normalizeSubmissionProject = (project = {}) => {
  * @returns {Object} - 正常化后的提交记录
  */
 export const normalizeSubmissionRecord = (record = {}) => ({
+  aiSummary: record.aiSummary ?? null,
   id: pickFirstDefined(record, ['id']),
   projectId: pickFirstDefined(record, ['projectId', 'project_id']),
   projectName: pickFirstDefined(record, ['projectName', 'project_name', 'name'], ''),
