@@ -83,8 +83,12 @@ const handleConfirm = async () => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   padding: 16px 18px;
-  background: linear-gradient(135deg, rgba(47, 107, 255, 0.08), rgba(32, 183, 199, 0.08));
-  border: 1px solid rgba(47, 107, 255, 0.12);
+  background: linear-gradient(
+    135deg,
+    var(--primary-light),
+    color-mix(in srgb, var(--accent-teal) 8%, var(--surface))
+  );
+  border: 1px solid var(--border);
   border-radius: 14px;
 }
 
@@ -97,13 +101,13 @@ const handleConfirm = async () => {
 .context-item span {
   font-size: 12px;
   font-weight: 500;
-  color: #7b8798;
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
 
 .context-item strong {
-  color: #1f2a44;
+  color: var(--text);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.4;

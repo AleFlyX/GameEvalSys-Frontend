@@ -1,0 +1,43 @@
+.hero-copy,
+.hero-highlight {
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.base-card.hero-copy {
+  background:
+    radial-gradient(circle at top left, var(--bg-gradient-1), transparent 36%),
+    linear-gradient(135deg, var(--card-bg), var(--primary-light));
+  border: 1px solid var(--border);
+}
+
+.hero-eyebrow {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--link-primary);
+}
+
+.base-card.hero-highlight {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  padding: 24px 24px 22px;
+}
+
+.highlight-label {
+  font-size: 13px;
+}
+
+.hero-highlight strong {
+  font-size: 48px;
+  line-height: 1;
+}
+
+.hero-highlight p {
+  margin: 0;
+  line-height: 1.7;
+}

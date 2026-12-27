@@ -1,0 +1,7 @@
+# 仅在全量切换时叠加。临时卷仍用于续传和回调队列。
+services:
+  gameevaluate-upload-bff:
+    environment:
+      SUBMISSION_STORAGE: s3
+    volumes: !override
+      - gameevaluate-upload-temp:/app/temp

@@ -40,8 +40,8 @@ const props = defineProps({
   value: { type: [String, Number], default: '' }, // 主要数据
   sub: { type: String, default: '' }, // 底部内容
   icon: { type: [String, Object, Function], default: '' },// 可传入字符串来使用el的icon，或传入render函数
-  iconColor: { type: String, default: '#409eff' },
-  iconBg: { type: String, default: '#ecf5ff' },
+  iconColor: { type: String, default: 'var(--link-primary)' },
+  iconBg: { type: String, default: '' },
   labelPlacement: { type: String, default: 'header' },
   iconSize: { type: [Number, String], default: 34 },
   iconRadius: { type: [Number, String], default: 10 },
@@ -54,7 +54,7 @@ const resolvedIcon = computed(() => {
 });
 
 const iconWrapStyle = computed(() => ({
-  background: props.iconBg,
+  background: props.iconBg || `color-mix(in srgb, ${props.iconColor} 12%, transparent)`,
   width: typeof props.iconSize === 'number' ? `${props.iconSize}px` : props.iconSize,
   height: typeof props.iconSize === 'number' ? `${props.iconSize}px` : props.iconSize,
   borderRadius: typeof props.iconRadius === 'number' ? `${props.iconRadius}px` : props.iconRadius,
@@ -83,32 +83,22 @@ const customCardsStyle = computed(() => {
 .stat-card {
   --stat-card-radius: 16px;
   --stat-card-padding: 18px;
-  --stat-card-bg: var(--card-bg, rgba(255, 255, 255, 0.92));
-  --stat-card-border: var(--border, rgba(225, 233, 244, 0.95));
-  --stat-card-shadow: 0 10px 28px rgba(31, 47, 70, 0.08);
-  /* Could use var(--card-shadow) */
+  --stat-card-bg: var(--card-bg);
+  --stat-card-border: var(--border);
   --stat-card-transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
   border-radius: var(--stat-card-radius);
   padding: var(--stat-card-padding);
   background: var(--stat-card-bg);
   border: 1px solid var(--stat-card-border);
-  box-shadow: var(--stat-card-shadow);
+  box-shadow: var(--stat-card-shadow, var(--shadow-sm));
   backdrop-filter: blur(10px);
   animation: fadeUp 0.5s ease both;
   transition: var(--stat-card-transition);
 }
 
-html[data-theme="dark"] .stat-card {
-  --stat-card-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-}
-
 .stat-card:hover {
   transform: var(--stat-card-hover-transform, translateY(-2px));
-  box-shadow: var(--stat-card-hover-shadow, 0 14px 32px rgba(31, 47, 70, 0.1));
-}
-
-html[data-theme="dark"] .stat-card:hover {
-  --stat-card-hover-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--stat-card-hover-shadow, var(--shadow-md));
 }
 
 .stat-head {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { ScoringApi } from '@/api/scoring';
+import { requestRubricDraft } from '@/pages/admin/scoring-std/composables/rubricDraftTask';
 import { clearSession, startSession } from '@/domain/auth/session';
 import service, { __resetRequestStateForTests } from '@/utils/request';
 
@@ -30,6 +31,35 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   clearSession({ resetRoutes: false });
+});
+
+it('异步生成和调整各发一次带键 POST，轮询只按字符串编号 GET，取消后不再发送', async () => {
+  const requests = [];
+  let controller;
+  const interceptor = service.interceptors.request.use((config) => {
+    requests.push([config.method, config.url, config.headers.get('Idempotency-Key')]);
+    controller.abort();
+    return config;
+  });
+  try {
+    for (const kind of ['generate', 'revise']) {
+      controller = new AbortController();
+      const request = { kind, params: {}, key: 'draft-' + kind, signal: controller.signal };
+      await expect(requestRubricDraft(request, true)).rejects.toMatchObject({ name: 'AbortError' });
+    }
+    controller = new AbortController();
+    await expect(ScoringApi.getRubricDraftTask('9007199254740993', controller.signal))
+      .rejects.toMatchObject({ code: 'ERR_CANCELED' });
+  } finally {
+    service.interceptors.request.eject(interceptor);
+  }
+  expect(requests).toEqual([
+    ['post', path + '/async', 'draft-generate'],
+    ['post', path + '/revise/async', 'draft-revise'],
+    ['get', path + '/tasks/9007199254740993', undefined],
+  ]);
+  expect(transport).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it('401 刷新重放保留原请求体、幂等键和超时，下一次调整使用独立键', async () => {

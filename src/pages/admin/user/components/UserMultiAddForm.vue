@@ -349,14 +349,14 @@ defineExpose({
   padding: 15px;
   display: flex;
   align-items: center;
-  border: 1px dashed #ccc;
+  border: 1px dashed var(--border);
   border-radius: 4px;
 }
 
 .error-message {
-  color: #e53935;
+  color: var(--danger);
   padding: 10px;
-  background: #ffebee;
+  background: var(--danger-light);
   border-radius: 4px;
 }
 
@@ -364,7 +364,7 @@ defineExpose({
   max-height: 200px;
   overflow-y: auto;
   padding: 15px;
-  background: #f5f5f5;
+  background: var(--bg-secondary);
   border-radius: 4px;
 }
 

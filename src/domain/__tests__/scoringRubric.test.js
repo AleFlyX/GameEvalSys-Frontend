@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as standard from '@/utils/scoringStandard';
-import { getRubricDraftFailure, isValidRubricDraft } from '@/domain/scoring/aiRubricDraft';
+import { getRubricDraftFailure, isValidRubricDraft, readRubricTask, rubricDraftCapabilities } from '@/domain/scoring/aiRubricDraft';
 
 const levels = [
   { label: '良好', minScore: 9, maxScore: 12, description: '主要机制完整' },
@@ -104,12 +104,44 @@ describe('评分标准分档往返', () => {
     expect(isValidRubricDraft(makeDraft({ description: '<script>' }), options)).toBe(false);
   });
 
+  it('旧服务仍使用同步接口和 2000 字简述，仅在服务端明确支持时异步生成', () => {
+    expect(rubricDraftCapabilities()).toEqual({ enabled: false, asTask: false, briefMaxChars: 2000 });
+    expect(rubricDraftCapabilities({ rubricDraft: true })).toEqual({
+      enabled: true, asTask: false, briefMaxChars: 2000,
+    });
+    expect(rubricDraftCapabilities({ rubricDraft: true, rubricAsync: true, rubricBriefMaxChars: 8000 })).toEqual({
+      enabled: true, asTask: true, briefMaxChars: 8000,
+    });
+    for (const invalid of [19, 8001, 60.5, '6000']) {
+      expect(rubricDraftCapabilities({ rubricDraft: 'true', rubricAsync: 'true', rubricBriefMaxChars: invalid }))
+        .toEqual({ enabled: false, asTask: false, briefMaxChars: 2000 });
+    }
+  });
+
+  it('只接收原任务的结果，拒绝不安全或精度丢失的任务编号以及未知状态', () => {
+    const taskId = '9007199254740993';
+    const pending = { taskId, status: 'PENDING', result: null };
+    const ready = { ...pending, status: 'READY', result: { generationId: taskId } };
+    expect(readRubricTask(pending)).toEqual(pending);
+    expect(readRubricTask(ready)).toEqual(ready);
+    expect(readRubricTask(ready, taskId)).toEqual(ready);
+    expect(() => readRubricTask(ready, '9007199254740992')).toThrow();
+    for (const invalid of [undefined, 123, '', '../escape']) {
+      expect(() => readRubricTask({ ...pending, taskId: invalid })).toThrow();
+    }
+    expect(() => readRubricTask({ ...pending, status: 'UNKNOWN' })).toThrow();
+    expect(() => readRubricTask({ ...pending, status: 'READY' })).toThrow();
+  });
+
   it('按契约区分限额、模型超时、输出无效与可安全重试的冲突', () => {
     const responseError = (status, errorCode) => ({ response: { status, data: { data: { errorCode } } } });
     expect(getRubricDraftFailure(responseError(429, 'AI_QUOTA_EXCEEDED'))).toContain('额度');
     expect(getRubricDraftFailure(responseError(503, 'AI_TIMEOUT'))).toContain('超时');
     expect(getRubricDraftFailure({ code: 'ECONNABORTED' })).toContain('超时');
     expect(getRubricDraftFailure(responseError(422, 'AI_OUTPUT_INVALID'))).toContain('输出未通过');
+    expect(getRubricDraftFailure(responseError(422, 'AI_OUTPUT_TRUNCATED'))).toContain('截断');
+    expect(getRubricDraftFailure({ code: 422, data: { errorCode: 'AI_OUTPUT_TRUNCATED' } })).toContain('分档');
+    expect(getRubricDraftFailure({ code: 404 })).toContain('过期');
     expect(getRubricDraftFailure({ code: 409, retryable: true })).toContain('处理中');
     expect(getRubricDraftFailure({ code: 409, retryable: false })).toContain('无法重放');
   });

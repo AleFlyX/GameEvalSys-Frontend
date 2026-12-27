@@ -44,7 +44,7 @@
 
         <el-form-item label="图标" prop="icon">
           <el-popover v-model:visible="iconPickerVisible" :width="420" placement="bottom-start" trigger="click"
-            :teleported="true" popper-class="menu-icon-picker-popper" :effect="theme.effectiveTheme">
+            :teleported="true" popper-class="menu-icon-picker-popper">
             <template #reference>
               <button type="button" class="icon-picker-trigger">
                 <div class="icon-preview" :class="{ 'is-empty': !formModel.icon }">
@@ -143,7 +143,6 @@
 import { computed, ref, toRef } from 'vue';
 import BaseFormModal from '@/components/common/modal/BaseFormModal.vue';
 import { elementIconMap, getElementIcon } from '@/utils/elementIcons';
-import { useTheme } from '@/composables/useTheme';
 
 const props = defineProps({
   visible: {
@@ -181,7 +180,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:visible', 'submit', 'copy-sql']);
-const theme = useTheme();
 const formRef = ref(null);
 const formModel = toRef(props, 'formModel');
 const iconPickerVisible = ref(false);
@@ -289,19 +287,19 @@ const handleSubmit = async () => {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--card-bg);
+  background: var(--input-bg);
   cursor: pointer;
   text-align: left;
   color: var(--text);
 }
 
 .icon-picker-trigger:hover {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  border-color: var(--link-primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
 }
 
 .icon-picker-trigger:focus-visible {
-  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline: 2px solid var(--link-primary);
   outline-offset: 2px;
 }
 
@@ -335,12 +333,12 @@ const handleSubmit = async () => {
   width: 48px;
   height: 40px;
   border-radius: 12px;
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  border: 1px solid color-mix(in srgb, var(--link-primary) 24%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.08);
+  color: var(--link-primary);
+  background: var(--primary-light);
   flex-shrink: 0;
 }
 
@@ -378,15 +376,15 @@ const handleSubmit = async () => {
   padding: 10px 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--card-bg);
+  background: var(--input-bg);
   cursor: pointer;
   color: var(--text);
 }
 
 .icon-grid-item:hover,
 .icon-grid-item.is-active {
-  border-color: #2563eb;
-  background: rgba(37, 99, 235, 0.06);
+  border-color: var(--link-primary);
+  background: var(--primary-light);
 }
 
 .icon-grid-icon {
@@ -396,8 +394,8 @@ const handleSubmit = async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.12);
+  color: var(--link-primary);
+  background: color-mix(in srgb, var(--link-primary) 14%, transparent);
 }
 
 .icon-grid-name {
@@ -417,52 +415,11 @@ const handleSubmit = async () => {
   color: var(--text-secondary);
 }
 
-html[data-theme="dark"] .icon-picker-trigger {
-  background: var(--input-bg);
-  border-color: var(--input-border);
-}
-
-html[data-theme="dark"] .icon-picker-trigger:hover {
-  border-color: var(--input-border-hover);
-  box-shadow: 0 0 0 3px rgba(10, 158, 255, 0.14);
-}
-
-html[data-theme="dark"] .icon-preview {
-  border-color: rgba(10, 158, 255, 0.24);
-  background: rgba(10, 158, 255, 0.16);
-}
-
-html[data-theme="dark"] .icon-grid-item {
-  background: var(--input-bg);
-  border-color: var(--input-border);
-}
-
-html[data-theme="dark"] .icon-grid-item:hover,
-html[data-theme="dark"] .icon-grid-item.is-active {
-  border-color: rgba(10, 158, 255, 0.65);
-  background: rgba(10, 158, 255, 0.12);
-}
-
-html[data-theme="dark"] .icon-grid-icon {
-  background: rgba(10, 158, 255, 0.18);
-}
-
-html[data-theme="dark"] .icon-grid-empty {
-  border-color: var(--input-border);
-}
-
-:global(.menu-icon-picker-popper) {
+:global(.el-popover.el-popper.menu-icon-picker-popper) {
   z-index: 3200 !important;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card-bg);
-  color: var(--text);
-  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22);
-}
-
-:global(html[data-theme="dark"] .menu-icon-picker-popper) {
-  border-color: var(--input-border);
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.46);
+  --el-popover-border-color: var(--border);
+  --el-popover-border-radius: 16px;
+  box-shadow: var(--shadow-md);
 }
 
 @media (max-width: 768px) {

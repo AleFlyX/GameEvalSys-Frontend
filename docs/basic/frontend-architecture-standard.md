@@ -485,19 +485,21 @@ src/api/
 
 ### 10.3 颜色与主题
 
-统一使用 `src/assets/main.css` 中的 CSS 变量：
+**页面负责布局，组件负责交互，主题系统负责配色。** 页面和组件按用途引用 [全局语义变量](../../src/assets/main.css)，不写死文字、背景和边框颜色，也不在局部样式中维护 `[data-theme]`、`html.dark` 或 `prefers-color-scheme` 分支。
 
-- 背景：`--bg-primary`
-- 卡片：`--card-bg`、`--card-shadow`、`--border`
-- 文本：`--text`、`--text-secondary`、`--text-disabled`
-- 状态：`--success`、`--warning`、`--danger`、`--error`
-- 操作：`--primary`、`--primary-hover`
+| 用途 | 变量 |
+| --- | --- |
+| 页面、实色面板、卡片 | `--bg-primary`、`--surface`、`--card-bg` |
+| 次级底色、悬停、边框 | `--bg-secondary`、`--bg-hover`、`--border` |
+| 正文、辅助文字、禁用文字 | `--text`、`--text-secondary`、`--text-disabled` |
+| 链接、悬停链接 | `--link-primary`、`--link-hover` |
+| 状态标签 | `--info`、`--success`、`--warning`、`--danger` 搭配对应的 `-light` 底色 |
+| 主按钮、危险按钮 | `--btn-primary`、`--danger-solid` 搭配 `--on-accent` 文字 |
 
-要求：
-
-- 新组件优先使用语义变量，不直接散落大量 raw hex。
-- 浅色和暗色主题都必须能读清主要文本。
-- 危险操作使用 danger 语义，且与普通主按钮分开。
+- 新增配色先查现有变量。确需新增时，在 `src/assets/main.css` 的 `:root` 定义默认值，在 `html[data-theme="dark"]` 集中覆盖。Element Plus 的主题映射、加载层和挂到 `body` 的浮层也在这里维护。
+- 全站复用 `src/components/common/ThemeToggle.vue`。应用入口统一调用 `initTheme(pinia)`，页面无需读写 `login_theme`、操作根节点或注册系统配色监听。
+- Canvas、ECharts 等需要实际色值时，监听 `useTheme().effectiveTheme`，切换后从根节点读取最新计算样式并重绘。可参考 [统计页](../../src/pages/admin/statistic/StatisticPannel.vue)。
+- 改动主题后执行 `npm run test:unit -- src/domain/__tests__/theme.test.js src/domain/__tests__/themeStyles.test.js`。在浅色和深色下检查正文、状态提示、输入焦点、加载遮罩和弹层，确认切换时已打开的页面与图表同步更新。
 
 ### 10.4 表格
 
@@ -614,6 +616,7 @@ npm run format
 - [ ] 表格列/表单规则是否已配置化。
 - [ ] 危险操作是否有确认弹窗。
 - [ ] loading、empty、error 状态是否齐全。
+- [ ] 是否复用全局语义变量，并按第 10.3 节检查浅色和深色下的可读性。
 - [ ] 是否复用了现有 `PagePanel`、`SearchInput`、`DataTableColums`、`BaseModal` 等组件。
 - [ ] 是否补充或更新了 `domain` / composable 测试。
 - [ ] 是否通过 lint、test、build。

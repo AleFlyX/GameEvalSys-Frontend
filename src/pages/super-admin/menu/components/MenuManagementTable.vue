@@ -179,7 +179,7 @@ const emit = defineEmits(['toggle-branch', 'create-child', 'edit', 'delete']);
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #2563eb;
+  color: var(--link-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -188,11 +188,11 @@ const emit = defineEmits(['toggle-branch', 'create-child', 'edit', 'delete']);
 }
 
 .menu-tree-toggle:hover {
-  background: rgba(37, 99, 235, 0.08);
+  background: var(--primary-light);
 }
 
 .menu-title-icon {
-  color: #2563eb;
+  color: var(--link-primary);
   flex-shrink: 0;
 }
 
@@ -260,8 +260,8 @@ const emit = defineEmits(['toggle-branch', 'create-child', 'edit', 'delete']);
   gap: 6px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .expand-label {

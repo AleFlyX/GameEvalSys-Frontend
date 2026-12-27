@@ -20,6 +20,7 @@ const reportErrors = {
   FLAGS_NOT_READY: "评分异常标记正在更新。请稍后再试。",
   AI_QUOTA_EXCEEDED: "已达 AI 使用额度，请稍后再试。",
   AI_UNAVAILABLE: "AI 报告服务暂不可用，请稍后再试。",
+  AI_OUTPUT_TRUNCATED: "AI 报告输出已截断，请联系管理员检查报告输出上限。",
   AI_OUTPUT_INVALID: "报告内容未通过校验。",
 };
 

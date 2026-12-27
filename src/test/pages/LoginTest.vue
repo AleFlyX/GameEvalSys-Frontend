@@ -295,7 +295,7 @@ onUnmounted(() => {
   width: 100%;
   max-width: 420px;
   padding: 3rem 2.5rem;
-  background: rgba(255, 255, 255, 0.75);
+  background: var(--card-bg);
   backdrop-filter: blur(12px) saturate(1.2);
   border-radius: 32px;
   /* Large organic rounded corners */
@@ -303,7 +303,7 @@ onUnmounted(() => {
     0 20px 60px rgba(62, 39, 35, 0.25),
     0 8px 24px rgba(46, 125, 50, 0.15),
     inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--border);
   transition: all 0.5s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
@@ -373,7 +373,7 @@ onUnmounted(() => {
 .login-title {
   font-size: 2rem;
   font-weight: 400;
-  color: #2e3b4e;
+  color: var(--text);
   margin: 0 0 0.5rem 0;
   letter-spacing: 1px;
   font-family: "Lora", "Noto Serif SC", serif;
@@ -381,7 +381,7 @@ onUnmounted(() => {
 
 .login-subtitle {
   font-size: 0.95rem;
-  color: #5d6d7e;
+  color: var(--text-secondary);
   margin: 0;
   font-weight: 300;
   font-style: italic;
@@ -402,7 +402,7 @@ onUnmounted(() => {
 .form-label {
   display: block;
   font-size: 0.85rem;
-  color: #5d6d7e;
+  color: var(--text-secondary);
   margin-bottom: 0.6rem;
   font-weight: 500;
   letter-spacing: 0.5px;
@@ -418,8 +418,8 @@ onUnmounted(() => {
   width: 100%;
   padding: 1rem 1.2rem;
   font-size: 1rem;
-  color: #2e3b4e;
-  background: rgba(255, 255, 255, 0.8);
+  color: var(--text);
+  background: var(--input-bg);
   border: 2px solid rgba(139, 195, 74, 0.25);
   border-radius: 20px;
   /* Organic rounded input */
@@ -430,7 +430,7 @@ onUnmounted(() => {
 }
 
 .organic-input::placeholder {
-  color: #95a5a6;
+  color: var(--text-disabled);
   font-weight: 300;
 }
 
@@ -449,7 +449,7 @@ onUnmounted(() => {
 
 .form-group.focused .organic-input {
   border-color: rgba(46, 125, 50, 0.5);
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--input-bg-focus);
   box-shadow: 0 0 0 4px rgba(46, 125, 50, 0.1);
 }
 
@@ -461,7 +461,7 @@ onUnmounted(() => {
 /* Error State: Withering Input */
 .form-group.error .organic-input {
   border-color: rgba(255, 112, 67, 0.6);
-  background: rgba(255, 243, 224, 0.8);
+  background: var(--warning-light);
 }
 
 .form-error {
@@ -470,7 +470,7 @@ onUnmounted(() => {
   gap: 0.5rem;
   margin-top: 0.5rem;
   font-size: 0.8rem;
-  color: #e64a19;
+  color: var(--danger);
 }
 
 /* -------------------------- Submit Button: Stone/Leaf Shape -------------------------- */
@@ -481,7 +481,7 @@ onUnmounted(() => {
   margin-top: 0.5rem;
   font-size: 1.05rem;
   font-weight: 500;
-  color: #fff;
+  color: var(--on-accent);
   background: linear-gradient(135deg, #2e7d32 0%, #43a047 100%);
   border: none;
   border-radius: 24px;
@@ -523,7 +523,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   margin: 0 3px;
-  background: #fff;
+  background: var(--on-accent);
   border-radius: 50%;
   animation: dot-pulse 1.4s infinite ease-in-out both;
 }
@@ -583,14 +583,14 @@ onUnmounted(() => {
 
 .natural-link {
   font-size: 0.9rem;
-  color: #5d6d7e;
+  color: var(--text-secondary);
   text-decoration: none;
   transition: all 0.3s ease;
   font-weight: 300;
 }
 
 .natural-link:hover {
-  color: #2e7d32;
+  color: var(--success);
 }
 
 .link-accent {

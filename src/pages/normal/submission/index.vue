@@ -3,7 +3,7 @@
     <header class="page-header">
       <div>
         <h1>作业提交</h1>
-        <p>按项目提交源码压缩包与答辩文件，提交记录和评分结果会在这里持续更新。</p>
+        <p>按项目要求上传文件，在这里查看提交记录和评分结果。</p>
       </div>
       <el-tag type="info" effect="plain">学生端</el-tag>
     </header>
@@ -14,12 +14,13 @@
           <div class="selector-main">
             <span class="selector-label">提交项目</span>
             <el-select
-              v-model="formData.projectId"
+              :model-value="formData.projectId"
+              @change="selectProject"
               placeholder="请选择可提交项目"
               filterable
               clearable
               :loading="loadingProjects"
-              :disabled="loadingProjects || projectOptions.length === 0"
+              :disabled="loadingProjects || submitting || projectOptions.length === 0"
               style="width: 100%;"
             >
               <el-option
@@ -48,7 +49,9 @@
       />
 
       <section v-if="!loadingProjects && projectOptions.length === 0" class="empty-section">
-        <el-empty description="当前暂无可提交作业的项目" />
+        <el-empty :description="projectLoadError || '当前暂无可提交作业的项目'">
+          <el-button v-if="projectLoadError" @click="loadProjects">重新加载</el-button>
+        </el-empty>
       </section>
 
       <template v-else>
@@ -58,7 +61,8 @@
               <div>
                 <strong>{{ submitButtonText }}</strong>
                 <p v-if="selectedProject" class="card-subtitle">
-                  文件限制会跟随当前项目自动切换，两个文件上传完成后可提交业务记录。
+                  项目文件必交，答辩材料{{ SUBMISSION_PPT_MODE_LABELS[pptMode] }}。
+                  <span v-if="overwritesPpt">本次提交将移除上次的答辩材料。</span>
                 </p>
               </div>
               <el-tag v-if="currentSubmission" :type="statusTagType(currentSubmission.status)" effect="light">
@@ -71,22 +75,24 @@
             <el-form-item label="项目描述" prop="description">
               <el-input
                 v-model="formData.description"
+                @input="formData.edited = true"
                 type="textarea"
                 :rows="4"
                 resize="none"
                 maxlength="500"
                 show-word-limit
-                :disabled="!selectedProject"
+                :disabled="!selectedProject || loadingCurrent || submitting"
                 placeholder="补充你的作品亮点、实现思路，或说明本次重新提交的内容。"
               />
             </el-form-item>
 
+            <p v-if="isUploading" class="card-subtitle">上传期间可以切换站内页面。请保留此标签页，上传完成后返回这里提交作业。</p>
             <div class="file-grid">
               <div class="upload-item">
                 <div class="upload-label">
                   <span class="label-title">
                     <el-icon><FolderOpened /></el-icon>
-                    项目文件
+                    项目文件（必交）
                   </span>
                   <span class="label-hint">{{ projectUploadHint }}</span>
                 </div>
@@ -113,36 +119,37 @@
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.project === 'uploading'">
+                  <template v-else-if="formData.project.state === 'uploading'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon uploading"><Loading /></el-icon>
                         <span class="file-name">{{ projectFile.name }}</span>
-                        <el-button text @click.stop="cancelUpload('project')">取消</el-button>
+                        <el-button text @click.stop="resetUploadState('project')">取消</el-button>
                       </div>
-                      <el-progress :percentage="uploadProgress.project" :stroke-width="6" :show-text="false" />
+                      <el-progress :percentage="uploadPercent(formData.project)"
+                        :indeterminate="['hashing', 'checking'].includes(formData.project.phase)" :stroke-width="6" :show-text="false" />
                       <span class="progress-text">
-                        {{ uploadStatusText('project', projectFile) }}
+                        {{ uploadStatusText(formData.project) }}
                       </span>
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.project === 'done'">
+                  <template v-else-if="formData.project.state === 'done'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon success"><CircleCheck /></el-icon>
                         <span class="file-name">{{ projectFile.name }}</span>
                         <el-button text @click.stop="reupload('project')">重新上传</el-button>
                       </div>
-                      <span class="progress-text">Hash: {{ fileHashes.project.slice(0, 16) }}...</span>
+                      <span class="progress-text">已上传 {{ formatSize(projectFile.size) }}</span>
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.project === 'error'">
+                  <template v-else-if="formData.project.state === 'error'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon error"><CircleClose /></el-icon>
-                        <span class="file-name error-text">{{ uploadErrorMsg.project }}</span>
+                        <span class="file-name error-text">{{ formData.project.error }}</span>
                         <el-button text @click.stop="retryUpload('project')">重试</el-button>
                       </div>
                     </div>
@@ -150,11 +157,11 @@
                 </div>
               </div>
 
-              <div class="upload-item">
+              <div v-if="selectedProject && pptMode !== 'DISABLED'" class="upload-item">
                 <div class="upload-label">
                   <span class="label-title">
                     <el-icon><Reading /></el-icon>
-                    答辩文件
+                    答辩材料（{{ SUBMISSION_PPT_MODE_LABELS[pptMode] }}）
                   </span>
                   <span class="label-hint">{{ pptUploadHint }}</span>
                 </div>
@@ -181,37 +188,42 @@
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.ppt === 'uploading'">
+                  <template v-else-if="formData.ppt.state === 'uploading'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon uploading"><Loading /></el-icon>
                         <span class="file-name">{{ pptFile.name }}</span>
-                        <el-button text @click.stop="cancelUpload('ppt')">取消</el-button>
+                        <el-button text @click.stop="resetUploadState('ppt')">取消</el-button>
                       </div>
-                      <el-progress :percentage="uploadProgress.ppt" :stroke-width="6" :show-text="false" />
+                      <el-progress :percentage="uploadPercent(formData.ppt)"
+                        :indeterminate="['hashing', 'checking'].includes(formData.ppt.phase)" :stroke-width="6" :show-text="false" />
                       <span class="progress-text">
-                        {{ uploadStatusText('ppt', pptFile) }}
+                        {{ uploadStatusText(formData.ppt) }}
                       </span>
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.ppt === 'done'">
+                  <template v-else-if="formData.ppt.state === 'done'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon success"><CircleCheck /></el-icon>
                         <span class="file-name">{{ pptFile.name }}</span>
                         <el-button text @click.stop="reupload('ppt')">重新上传</el-button>
+                        <el-button v-if="pptMode === 'OPTIONAL'" text :disabled="submitting"
+                          @click.stop="resetUploadState('ppt')">移除</el-button>
                       </div>
-                      <span class="progress-text">Hash: {{ fileHashes.ppt.slice(0, 16) }}...</span>
+                      <span class="progress-text">已上传 {{ formatSize(pptFile.size) }}</span>
                     </div>
                   </template>
 
-                  <template v-else-if="uploadStates.ppt === 'error'">
+                  <template v-else-if="formData.ppt.state === 'error'">
                     <div class="zone-state">
                       <div class="file-row">
                         <el-icon class="file-icon error"><CircleClose /></el-icon>
-                        <span class="file-name error-text">{{ uploadErrorMsg.ppt }}</span>
+                        <span class="file-name error-text">{{ formData.ppt.error }}</span>
                         <el-button text @click.stop="retryUpload('ppt')">重试</el-button>
+                        <el-button v-if="pptMode === 'OPTIONAL'" text :disabled="submitting"
+                          @click.stop="resetUploadState('ppt')">移除</el-button>
                       </div>
                     </div>
                   </template>
@@ -231,7 +243,7 @@
                 {{ submitButtonText }}
               </el-button>
               <span class="submit-note">
-                {{ canSubmit ? '上传完成后将按当前项目生成提交记录。' : disabledSubmitReason }}
+                {{ submitting ? '正在提交…' : (canSubmit ? '文件已就绪' : disabledSubmitReason) }}
               </span>
             </div>
           </el-form>
@@ -289,17 +301,27 @@
                   </span>
                   <span>第 {{ record.submitCount || 1 }} 次提交</span>
                 </div>
+                <p v-if="record.fileOriginalName || record.pptOriginalName" class="history-desc">
+                  {{ [record.fileOriginalName, record.pptOriginalName].filter(Boolean).join(' · ') }}
+                </p>
                 <p v-if="record.description" class="history-desc">{{ record.description }}</p>
                 <p v-if="record.reviewComment" class="history-comment">评语：{{ record.reviewComment }}</p>
               </div>
               <div class="history-actions">
-                <el-button text size="small" @click="previewRecord(record)">
+                <el-button v-if="!selectedProject" text size="small" :disabled="submitting"
+                  @click="selectProject(record.projectId)">
                   <el-icon><View /></el-icon>
-                  查看
+                  查看项目
                 </el-button>
-                <el-button text size="small" @click="downloadFiles(record)">
+                <el-button v-if="record.filePath" text size="small" :loading="downloading[record.id] === 'project'"
+                  :disabled="!!downloading[record.id]" @click="downloadFile(record, 'project')">
                   <el-icon><Download /></el-icon>
-                  下载
+                  下载项目
+                </el-button>
+                <el-button v-if="record.pptPath" text size="small" :loading="downloading[record.id] === 'ppt'"
+                  :disabled="!!downloading[record.id]" @click="downloadFile(record, 'ppt')">
+                  <el-icon><Download /></el-icon>
+                  下载答辩材料
                 </el-button>
               </div>
             </article>
@@ -321,7 +343,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { storeToRefs } from 'pinia';
 import {
   Upload,
   FolderOpened,
@@ -335,38 +358,41 @@ import {
 } from '@element-plus/icons-vue';
 
 import {
-  normalizeUploadedSubmissionFile,
   normalizeSubmissionProject,
   normalizeSubmissionRecord,
   normalizeSubmissionScore,
   submissionApi,
 } from '@/api/submission';
-import { computeFileFingerprint } from '@/domain/submissionFileHash';
+import { prepareSubmission } from '@/domain/submissionFiles';
+import { downloadSubmissionFile } from '@/utils/submissionDownload';
+import { trackSessionOwner } from '@/domain/auth/session';
+import { uploadPercent, useSubmissionUploadStore } from '@/stores/modules/submissionUploadStore';
+import { transferSubmissionFile } from './transferSubmissionFile';
 import { useMessage } from '@/composables/useMessage';
 import {
   DEFAULT_PROJECT_FILE_MAX_SIZE,
   DEFAULT_PPT_FILE_MAX_SIZE,
   normalizeProjectSubmissionConfig,
+  SUBMISSION_PPT_MODE_LABELS,
 } from '@/utils/submission';
-import ChunkedUploader from '@/utils/chunked-upload';
 
 defineOptions({
   name: 'NormalSubmissionPage'
 });
 
 const message = useMessage();
-const DIRECT_UPLOAD_LIMIT = Number(import.meta.env.VITE_DIRECT_UPLOAD_LIMIT) || 10 * 1024 * 1024;
-const UPLOAD_CHUNK_SIZE = Number(import.meta.env.VITE_UPLOAD_CHUNK_SIZE) || 4 * 1024 * 1024;
-const MERGE_TIMEOUT = Number(import.meta.env.VITE_UPLOAD_MERGE_TIMEOUT) || 5 * 60 * 1000;
+const uploads = useSubmissionUploadStore();
+const { draft: formData } = storeToRefs(uploads);
+const submitting = computed(() => formData.value.submitting);
+const projectFile = computed(() => formData.value.project.file);
+const pptFile = computed(() => formData.value.ppt.file);
+const isUploading = computed(() =>
+  formData.value.project.state === 'uploading' || formData.value.ppt.state === 'uploading'
+);
 
 const formRef = ref(null);
 const projectInputRef = ref(null);
 const pptInputRef = ref(null);
-
-const formData = reactive({
-  projectId: '',
-  description: '',
-});
 
 const formRules = {
   description: [{ max: 500, message: '项目描述最多 500 个字符', trigger: 'blur' }],
@@ -377,7 +403,7 @@ const pageSize = 10;
 const loadingProjects = ref(false);
 const loadingCurrent = ref(false);
 const historyLoading = ref(false);
-const submitting = ref(false);
+const projectLoadError = ref('');
 
 const projectOptions = ref([]);
 const currentSubmission = ref(null);
@@ -386,25 +412,21 @@ const historyList = ref([]);
 const historyTotal = ref(0);
 const currentPage = ref(1);
 
-const projectFile = ref(null);
-const pptFile = ref(null);
-const uploadedFiles = reactive({ project: null, ppt: null });
 const dragStates = reactive({ project: false, ppt: false });
-const uploadStates = reactive({ project: 'idle', ppt: 'idle' });
-const uploadProgress = reactive({ project: 0, ppt: 0 });
-const uploadedSize = reactive({ project: 0, ppt: 0 });
-const uploadSpeed = reactive({ project: '', ppt: '' });
-const uploadErrorMsg = reactive({ project: '', ppt: '' });
-const fileHashes = reactive({ project: '', ppt: '' });
-const uploadPhases = reactive({ project: 'idle', ppt: 'idle' });
-const uploadRunIds = reactive({ project: 0, ppt: 0 });
-const activeUploaders = { project: null, ppt: null };
+const downloading = reactive({});
 
 const selectedProject = computed(() => {
-  return projectOptions.value.find((item) => String(item.id) === String(formData.projectId)) || null;
+  return projectOptions.value.find((item) => String(item.id) === formData.value.projectId) || null;
 });
 
 const selectedProjectConfig = computed(() => normalizeProjectSubmissionConfig(selectedProject.value || {}));
+
+const pptMode = computed(() => selectedProjectConfig.value.submissionPptMode);
+const overwritesPpt = computed(() =>
+  selectedProject.value?.enableResubmit
+  && Boolean(currentSubmission.value?.pptPath || currentSubmission.value?.pptOriginalName)
+  && (pptMode.value === 'DISABLED' || (pptMode.value === 'OPTIONAL' && !pptFile.value))
+);
 
 const projectAccept = computed(() => selectedProjectConfig.value.submissionFileTypes.map((item) => `.${item}`).join(','));
 const pptAccept = computed(() => selectedProjectConfig.value.submissionPptTypes.map((item) => `.${item}`).join(','));
@@ -494,13 +516,16 @@ const submissionNotice = computed(() => {
   return {
     type: 'success',
     title: '当前项目可提交',
-    description: '请完成两个文件上传后提交。'
+    description: '请按下方的文件格式和大小限制上传。'
   };
 });
 
 const submissionState = computed(() => {
   if (!selectedProject.value) {
     return { canSubmit: false, reason: '请先选择项目' };
+  }
+  if (loadingCurrent.value) {
+    return { canSubmit: false, reason: '正在读取提交记录' };
   }
 
   const now = Date.now();
@@ -526,28 +551,15 @@ const submissionState = computed(() => {
   return { canSubmit: true, reason: '' };
 });
 
-const canOperateUpload = computed(() => submissionState.value.canSubmit);
-const canSubmit = computed(() => {
-  return submissionState.value.canSubmit
-    && uploadStates.project === 'done'
-    && uploadStates.ppt === 'done';
-});
-
-const disabledSubmitReason = computed(() => {
-  if (submissionState.value.reason) {
-    return submissionState.value.reason;
-  }
-
-  if (!selectedProject.value) {
-    return '请先选择项目';
-  }
-
-  if (uploadStates.project !== 'done' || uploadStates.ppt !== 'done') {
-    return '请先完成两个文件上传';
-  }
-
-  return '请完善必填信息';
-});
+const canOperateUpload = computed(() => submissionState.value.canSubmit && !submitting.value);
+const draft = computed(() => prepareSubmission({
+  project: selectedProject.value,
+  description: formData.value.description,
+  uploadStates: { project: formData.value.project.state, ppt: formData.value.ppt.state },
+  uploadedFiles: { project: formData.value.project.uploaded, ppt: formData.value.ppt.uploaded },
+}));
+const canSubmit = computed(() => canOperateUpload.value && Boolean(draft.value.payload));
+const disabledSubmitReason = computed(() => submissionState.value.reason || draft.value.reason);
 
 const submitButtonText = computed(() => {
   return currentSubmission.value && selectedProject.value?.enableResubmit ? '覆盖提交' : '提交作业';
@@ -646,66 +658,36 @@ function statusTagType(status) {
 function uploadClass(type) {
   return {
     'is-dragover': dragStates[type],
-    'has-file': type === 'project' ? !!projectFile.value : !!pptFile.value,
-    'is-uploading': uploadStates[type] === 'uploading',
-    'is-done': uploadStates[type] === 'done',
-    'is-error': uploadStates[type] === 'error',
+    'has-file': !!formData.value[type].file,
+    'is-uploading': formData.value[type].state === 'uploading',
+    'is-done': formData.value[type].state === 'done',
+    'is-error': formData.value[type].state === 'error',
     'is-disabled': !canOperateUpload.value,
   };
 }
 
-function uploadStatusText(type, file) {
-  if (uploadPhases[type] === 'hashing') {
-    return `正在计算文件指纹 ${uploadProgress[type]}%`;
+function uploadStatusText(task) {
+  if (task.phase === 'hashing') {
+    return task.checked ? `正在校验文件，已读取 ${Math.min(task.checked, 99)}%` : '正在校验文件';
   }
-
-  if (uploadPhases[type] === 'checking') {
-    return '正在检查已上传分片';
-  }
-
-  if (uploadPhases[type] === 'merging') {
-    return '文件已上传，正在合并文件，请稍候';
-  }
-
-  const fileSize = file?.size || 0;
-  const speedText = uploadSpeed[type] ? ` · ${uploadSpeed[type]}/s` : '';
-  return `${formatSize(uploadedSize[type])} / ${formatSize(fileSize)}${speedText}`;
+  if (task.phase === 'checking') return '正在检查已上传分片';
+  if (task.phase === 'merging') return '正在合并并校验文件';
+  if (task.loaded === task.file.size) return '正在等待服务器确认';
+  const speed = task.speed ? ` · ${formatSize(task.speed)}/s` : '';
+  return `上传 ${uploadPercent(task)}% ${formatSize(task.loaded)} / ${formatSize(task.file.size)}${speed}`;
 }
 
 function handleDragOver(type) {
   dragStates[type] = canOperateUpload.value;
 }
 
-function resetUploadState(type, { clearFile = true } = {}) {
-  uploadRunIds[type] += 1;
+function resetUploadState(type) {
+  uploads.remove(type);
   dragStates[type] = false;
-  uploadStates[type] = 'idle';
-  uploadProgress[type] = 0;
-  uploadedSize[type] = 0;
-  uploadSpeed[type] = '';
-  uploadErrorMsg[type] = '';
-  fileHashes[type] = '';
-  uploadPhases[type] = 'idle';
-  uploadedFiles[type] = null;
-
-  if (clearFile) {
-    if (type === 'project') {
-      projectFile.value = null;
-      if (projectInputRef.value) projectInputRef.value.value = '';
-    } else {
-      pptFile.value = null;
-      if (pptInputRef.value) pptInputRef.value.value = '';
-    }
-  }
-}
-
-function resetDraftUploads() {
-  resetUploadState('project');
-  resetUploadState('ppt');
 }
 
 function triggerUpload(type) {
-  if (!canOperateUpload.value) return;
+  if (!canOperateUpload.value || (type === 'ppt' && pptMode.value === 'DISABLED')) return;
   if (type === 'project') {
     projectInputRef.value?.click();
     return;
@@ -714,238 +696,45 @@ function triggerUpload(type) {
 }
 
 function validateFile(file, type) {
-  if (!selectedProject.value) {
-    uploadErrorMsg[type] = '请先选择项目';
-    uploadStates[type] = 'error';
-    return false;
-  }
-
-  if (!canOperateUpload.value) {
-    uploadErrorMsg[type] = submissionState.value.reason || '当前不可上传';
-    uploadStates[type] = 'error';
-    return false;
-  }
-
-  const allowedTypes = type === 'project'
-    ? selectedProjectConfig.value.submissionFileTypes
-    : selectedProjectConfig.value.submissionPptTypes;
-  const maxSize = type === 'project'
-    ? selectedProjectConfig.value.submissionMaxSize
-    : selectedProjectConfig.value.submissionPptMaxSize;
+  const config = selectedProjectConfig.value;
+  const allowedTypes = type === 'project' ? config.submissionFileTypes : config.submissionPptTypes;
+  const maxSize = type === 'project' ? config.submissionMaxSize : config.submissionPptMaxSize;
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
-
-  if (!allowedTypes.includes(ext)) {
-    uploadStates[type] = 'error';
-    uploadErrorMsg[type] = `不支持的文件类型 .${ext || 'unknown'}`;
-    return false;
-  }
-
-  if (file.size > maxSize) {
-    uploadStates[type] = 'error';
-    uploadErrorMsg[type] = `文件超过大小限制（${formatSize(maxSize)}）`;
-    return false;
-  }
-
-  return true;
-}
-
-async function startUpload(file, type) {
-  const localRunId = uploadRunIds[type] + 1;
-  uploadRunIds[type] = localRunId;
-  uploadStates[type] = 'uploading';
-  uploadPhases[type] = 'hashing';
-  uploadProgress[type] = 0;
-  uploadedSize[type] = 0;
-  uploadSpeed[type] = '';
-  uploadErrorMsg[type] = '';
-  uploadedFiles[type] = null;
-
-  const totalSize = file.size || 1;
-  let uploadId = '';
-  let lastUploaded = 0;
-  let lastAt = Date.now();
-
-  const updateProgress = (loaded, total = totalSize) => {
-    if (uploadRunIds[type] !== localRunId) {
-      return;
-    }
-
-    const uploaded = Math.min(totalSize, Math.max(0, Math.round(loaded || 0)));
-    uploadedSize[type] = uploaded;
-    uploadProgress[type] = Math.round((uploaded / (total || totalSize)) * 100);
-
-    const now = Date.now();
-    const elapsed = now - lastAt;
-    if (elapsed > 0) {
-      const delta = uploaded - lastUploaded;
-      uploadSpeed[type] = formatSize(Math.round((delta / elapsed) * 1000));
-      lastUploaded = uploaded;
-      lastAt = now;
-    }
-  };
-
-  if (file.size <= DIRECT_UPLOAD_LIMIT) {
-    const hash = await computeFileFingerprint(file);
-    if (uploadRunIds[type] !== localRunId) return;
-
-    fileHashes[type] = hash;
-    uploadPhases[type] = 'uploading';
-    const response = await submissionApi.uploadSubmissionDirect({
-      file,
-      fileHash: hash,
-      fileName: file.name,
-      fileType: type,
-      projectId: selectedProject.value.id,
-      onUploadProgress: (event) => updateProgress(event.loaded, event.total || totalSize),
-    });
-
-    if (uploadRunIds[type] !== localRunId) return;
-
-    const uploaded = normalizeUploadedSubmissionFile(response);
-    fileHashes[type] = uploaded.hash || hash;
-    uploadedFiles[type] = uploaded;
-    uploadStates[type] = 'done';
-    uploadPhases[type] = 'done';
-    uploadProgress[type] = 100;
-    uploadedSize[type] = totalSize;
-    return;
-  }
-
-  const uploader = new ChunkedUploader({
-    file,
-    chunkSize: UPLOAD_CHUNK_SIZE,
-    onChunkHashProgress: (progress) => {
-      if (uploadRunIds[type] !== localRunId) return;
-      uploadPhases[type] = 'hashing';
-      uploadProgress[type] = progress;
-      uploadedSize[type] = 0;
-      uploadSpeed[type] = '';
-    },
-    onProgress: (progress) => updateProgress(Math.round((progress / 100) * totalSize), totalSize),
-    onChecking: () => {
-      if (uploadRunIds[type] !== localRunId) return;
-      uploadPhases[type] = 'checking';
-      uploadProgress[type] = 0;
-      uploadedSize[type] = 0;
-      uploadSpeed[type] = '';
-    },
-    onUploading: () => {
-      if (uploadRunIds[type] !== localRunId) return;
-      uploadPhases[type] = 'uploading';
-    },
-    checkUploadedChunks: async () => {
-      const result = await submissionApi.checkUploadedChunks({
-        uploadId,
-        projectId: selectedProject.value.id,
-        fileType: type,
-      });
-      return Array.isArray(result?.uploadedChunks) ? result.uploadedChunks : [];
-    },
-    uploadChunk: async (chunk, onProgress) => {
-      await submissionApi.uploadSubmissionChunk({
-        chunk: chunk.blob,
-        chunkHash: chunk.hash,
-        uploadId,
-        fileHash: uploader.fileHash,
-        index: chunk.index,
-        totalChunks: uploader.chunks.length,
-        fileName: file.name,
-        fileType: type,
-        projectId: selectedProject.value.id,
-        onUploadProgress: (event) => {
-          const total = event.total || chunk.size || chunk.blob?.size || 1;
-          onProgress(Math.round((event.loaded / total) * 100));
-        },
-      });
-    },
-  });
-
-  activeUploaders[type] = uploader;
-
-  try {
-    const { fileHash, chunks } = await uploader.init();
-    if (uploadRunIds[type] !== localRunId) return;
-
-    fileHashes[type] = fileHash;
-    const session = await submissionApi.createUploadSession({
-      fileHash,
-      fileName: file.name,
-      fileType: type,
-      projectId: selectedProject.value.id,
-      fileSize: file.size,
-      chunkSize: UPLOAD_CHUNK_SIZE,
-      totalChunks: chunks.length,
-    });
-    uploadId = session.uploadId;
-    if (uploadRunIds[type] !== localRunId) return;
-
-    await uploader.start();
-    if (uploadRunIds[type] !== localRunId) return;
-
-    uploadPhases[type] = 'merging';
-    uploadProgress[type] = 100;
-    uploadedSize[type] = totalSize;
-    uploadSpeed[type] = '';
-
-    const response = await submissionApi.mergeSubmissionChunks({
-      uploadId,
-      fileHash,
-      fileName: file.name,
-      fileType: type,
-      projectId: selectedProject.value.id,
-      totalChunks: chunks.length,
-      timeout: MERGE_TIMEOUT,
-    });
-
-    if (uploadRunIds[type] !== localRunId) return;
-
-    const uploaded = normalizeUploadedSubmissionFile(response);
-    fileHashes[type] = uploaded.hash || fileHash;
-    uploadedFiles[type] = uploaded;
-    uploadStates[type] = 'done';
-    uploadPhases[type] = 'done';
-    uploadProgress[type] = 100;
-    uploadedSize[type] = totalSize;
-  } finally {
-    uploader.destroy();
-    if (activeUploaders[type] === uploader) {
-      activeUploaders[type] = null;
-    }
-  }
+  if (!allowedTypes.includes(ext)) return `不支持的文件类型 .${ext || 'unknown'}`;
+  if (!file.size) return '文件内容为空，请重新选择';
+  if (file.size > maxSize) return `文件超过大小限制（${formatSize(maxSize)}）`;
+  return '';
 }
 
 async function handleSelectedFile(file, type) {
   dragStates[type] = false;
-  if (!file) return;
-
-  resetUploadState(type, { clearFile: false });
-
-  if (!validateFile(file, type)) {
-    if (type === 'project') projectFile.value = file;
-    else pptFile.value = file;
+  if (!file || !canOperateUpload.value || (type === 'ppt' && pptMode.value === 'DISABLED')) return;
+  const task = uploads.begin(type, file);
+  const problem = validateFile(file, type);
+  if (problem) {
+    task.state = 'error';
+    task.error = problem;
     return;
   }
-
-  if (type === 'project') {
-    projectFile.value = file;
-  } else {
-    pptFile.value = file;
-  }
-
   try {
-    await startUpload(file, type);
+    const result = await transferSubmissionFile(task, formData.value.projectId, type);
+    uploads.complete(task, result);
   } catch (error) {
-    if (uploadStates[type] !== 'uploading') {
-      return;
-    }
-    uploadStates[type] = 'error';
-    uploadPhases[type] = 'error';
-    uploadErrorMsg[type] = error?.message || '上传失败，请重试';
+    if (task.signal.aborted) return;
+    task.cancel();
+    task.state = 'error';
+    const status = error.response?.status;
+    if (status === 401) task.error = '登录状态已过期，请重新登录';
+    else if (status === 413) task.error = '文件超过上传服务大小限制，请重新选择';
+    else if (status === 429) task.error = '上传请求较多，请稍后重试';
+    else if (error.code === 'ERR_NETWORK') task.error = '上传服务连接失败，请检查网络后重试';
+    else task.error = error?.message || '上传失败，请重试';
   }
 }
 
 async function handleFileChange(event, type) {
   const file = event.target?.files?.[0];
+  event.target.value = '';
   await handleSelectedFile(file, type);
 }
 
@@ -955,12 +744,8 @@ async function handleDrop(event, type) {
   await handleSelectedFile(file, type);
 }
 
-function cancelUpload(type) {
-  activeUploaders[type]?.cancel();
-  resetUploadState(type);
-}
-
 function reupload(type) {
+  if (!canOperateUpload.value) return;
   resetUploadState(type);
   triggerUpload(type);
 }
@@ -971,176 +756,145 @@ async function retryUpload(type) {
   await handleSelectedFile(file, type);
 }
 
+let currentLoadId = 0;
+let historyLoadId = 0;
+let unmounted = false;
+
+function selectProject(projectId) {
+  uploads.select(projectId);
+  dragStates.project = dragStates.ppt = false;
+  historyList.value = [];
+  historyTotal.value = 0;
+  loadCurrentSubmission();
+  if (currentPage.value === 1) loadHistory();
+  else currentPage.value = 1;
+}
+
 async function loadProjects() {
   loadingProjects.value = true;
+  projectLoadError.value = '';
+  const session = trackSessionOwner();
   try {
     const response = await submissionApi.getMySubmissionProjects();
-    const { list } = extractList(response.data);
-    projectOptions.value = list.map(normalizeSubmissionProject).filter((item) => item.id !== undefined && item.id !== null);
-
-    if (!projectOptions.value.length) {
-      formData.projectId = '';
-      currentSubmission.value = null;
-      currentScore.value = null;
+    if (unmounted) return;
+    if (!session.isCurrent()) {
+      projectLoadError.value = '登录会话已变化，请重新加载项目';
       return;
     }
-
-    const hasCurrentSelection = projectOptions.value.some((item) => String(item.id) === String(formData.projectId));
-    if (!hasCurrentSelection) {
-      formData.projectId = projectOptions.value[0].id;
-    }
+    const { list } = extractList(response.data);
+    projectOptions.value = list.map(normalizeSubmissionProject).filter(item => item.id != null)
+      .map(item => ({ ...item, id: String(item.id) }));
+    uploads.reconcile(projectOptions.value);
+    selectProject(selectedProject.value?.id || projectOptions.value[0]?.id || '');
   } catch {
-    projectOptions.value = [];
-    formData.projectId = '';
-    formData.description = '';
-    currentSubmission.value = null;
-    currentScore.value = null;
-    historyList.value = [];
-    historyTotal.value = 0;
+    // 网络错误时保留会话内草稿，允许重试加载项目。
+    projectLoadError.value = '项目加载失败，请重试';
   } finally {
+    session.dispose();
     loadingProjects.value = false;
   }
 }
 
-async function loadSubmissionScore(submissionId) {
-  if (!submissionId) {
-    currentScore.value = null;
-    return;
-  }
-
-  try {
-    const response = await submissionApi.getMySubmissionScore(submissionId);
-    currentScore.value = normalizeSubmissionScore(response.data || {});
-  } catch {
-    currentScore.value = null;
-  }
-}
-
 async function loadCurrentSubmission() {
-  if (!formData.projectId) {
-    currentSubmission.value = null;
-    currentScore.value = null;
-    formData.description = '';
-    return;
-  }
+  const loadId = ++currentLoadId;
+  const target = formData.value;
+  const { projectId } = target;
+  currentSubmission.value = null;
+  currentScore.value = null;
+  loadingCurrent.value = Boolean(projectId);
+  if (!projectId) return;
 
-  loadingCurrent.value = true;
   try {
-    const response = await submissionApi.getMySubmission(formData.projectId);
+    const response = await submissionApi.getMySubmission(projectId);
+    if (loadId !== currentLoadId || target !== formData.value) return;
+
     const payload = response?.data;
     currentSubmission.value = payload ? normalizeSubmissionRecord(payload) : null;
-    formData.description = currentSubmission.value?.description || '';
-
+    if (!target.edited) target.description = currentSubmission.value?.description || '';
     if (currentSubmission.value?.status === 'scored') {
-      await loadSubmissionScore(currentSubmission.value.id);
-    } else {
-      currentScore.value = null;
+      const score = await submissionApi.getMySubmissionScore(currentSubmission.value.id);
+      if (loadId === currentLoadId) currentScore.value = normalizeSubmissionScore(score.data || {});
     }
   } catch {
-    currentSubmission.value = null;
-    currentScore.value = null;
-    formData.description = '';
+    if (loadId === currentLoadId) currentScore.value = null;
   } finally {
-    loadingCurrent.value = false;
+    if (loadId === currentLoadId) loadingCurrent.value = false;
   }
 }
 
 async function loadHistory() {
+  const loadId = ++historyLoadId;
   historyLoading.value = true;
   try {
     const response = await submissionApi.getMySubmissionHistory({
       page: currentPage.value,
       size: pageSize,
-      projectId: formData.projectId || undefined,
+      projectId: formData.value.projectId || undefined,
     });
+    if (loadId !== historyLoadId) return;
     const { list, total } = extractList(response.data);
     historyList.value = list.map(normalizeSubmissionRecord);
     historyTotal.value = Number.isFinite(total) ? total : historyList.value.length;
   } catch {
+    if (loadId !== historyLoadId) return;
     historyList.value = [];
     historyTotal.value = 0;
   } finally {
-    historyLoading.value = false;
+    if (loadId === historyLoadId) historyLoading.value = false;
   }
-}
-
-function buildSubmissionPayload() {
-  return {
-    projectId: selectedProject.value.id,
-    description: formData.description || '',
-    filePath: uploadedFiles.project?.path,
-    fileHash: uploadedFiles.project?.hash,
-    fileSize: uploadedFiles.project?.size,
-    fileOriginalName: uploadedFiles.project?.originalName,
-    fileReceipt: uploadedFiles.project?.receipt,
-    pptPath: uploadedFiles.ppt?.path,
-    pptHash: uploadedFiles.ppt?.hash,
-    pptSize: uploadedFiles.ppt?.size,
-    pptOriginalName: uploadedFiles.ppt?.originalName,
-    pptReceipt: uploadedFiles.ppt?.receipt,
-  };
 }
 
 async function handleSubmit() {
   if (!canSubmit.value) return;
-
+  const target = formData.value;
+  const isResubmit = !!currentSubmission.value;
+  target.submitting = true;
   try {
-    await formRef.value?.validate();
-    submitting.value = true;
-    await submissionApi.createSubmission(buildSubmissionPayload());
-    message.success(currentSubmission.value ? '覆盖提交成功' : '提交成功');
-    resetDraftUploads();
-    await Promise.all([loadCurrentSubmission(), loadHistory()]);
+    await formRef.value.validate();
+    if (unmounted || target !== formData.value || !draft.value.payload) return;
+    await submissionApi.createSubmission(draft.value.payload);
+    if (target !== formData.value) return;
+    uploads.clear(target);
+    message.success(isResubmit ? '覆盖提交成功' : '提交成功');
   } catch (error) {
     message.error(error?.message || '提交失败，请稍后重试');
   } finally {
-    submitting.value = false;
+    target.submitting = false;
   }
 }
 
-function previewRecord(record) {
-  if (record?.id && String(record.projectId) !== String(formData.projectId)) {
-    formData.projectId = record.projectId;
-    return;
+async function downloadFile(record, type) {
+  if (downloading[record.id]) return;
+  downloading[record.id] = type;
+  try {
+    await downloadSubmissionFile(record, type);
+  } catch (error) {
+    message.error(error?.message || '下载失败，请稍后重试');
+  } finally {
+    delete downloading[record.id];
   }
-  message.info('当前阶段先完成提交流程，文件预览待后续联调接入。');
 }
 
-function downloadFiles(record) {
-  const targets = [record?.filePath, record?.pptPath].filter((item) => typeof item === 'string' && /^https?:\/\//.test(item));
-  if (!targets.length) {
-    message.info('下载地址将在上传网关联调后启用。');
-    return;
-  }
-  targets.forEach((target) => window.open(target, '_blank'));
-}
-
-watch(
-  () => formData.projectId,
-  async () => {
-    resetDraftUploads();
-    currentPage.value = 1;
-    await Promise.all([loadCurrentSubmission(), loadHistory()]);
-  }
-);
-
-watch(currentPage, () => {
-  loadHistory();
-});
-
-onMounted(async () => {
-  await loadProjects();
-  if (!formData.projectId) {
-    await loadHistory();
+watch(currentPage, loadHistory);
+watch(submitting, busy => {
+  if (!busy && selectedProject.value) {
+    loadCurrentSubmission();
+    loadHistory();
   }
 });
+onUnmounted(() => {
+  unmounted = true;
+  currentLoadId++;
+  historyLoadId++;
+});
+onMounted(loadProjects);
 </script>
 
 <style scoped>
 .submission-page {
   min-height: 100%;
   padding: 24px;
-  background: var(--bg-page, #f5f7fa);
+  background: var(--bg-primary);
 }
 
 .page-header {
@@ -1155,12 +909,12 @@ onMounted(async () => {
   margin: 0 0 8px;
   font-size: 28px;
   line-height: 1.2;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .page-header p {
   margin: 0;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   max-width: 720px;
 }
 
@@ -1174,7 +928,7 @@ onMounted(async () => {
 .form-card,
 .score-card,
 .history-section {
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
 }
 
 .selector-row {
@@ -1193,7 +947,7 @@ onMounted(async () => {
   margin-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .selector-meta {
@@ -1201,7 +955,7 @@ onMounted(async () => {
   flex-direction: column;
   gap: 8px;
   min-width: 220px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1211,9 +965,9 @@ onMounted(async () => {
 
 .empty-section {
   padding: 36px 0;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   border-radius: 12px;
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
 }
 
 .card-header {
@@ -1226,7 +980,7 @@ onMounted(async () => {
 .card-subtitle {
   margin: 6px 0 0;
   font-size: 13px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .submission-form {
@@ -1245,6 +999,10 @@ onMounted(async () => {
   gap: 10px;
 }
 
+.upload-item:only-child {
+  grid-column: 1 / -1;
+}
+
 .upload-label {
   display: flex;
   align-items: center;
@@ -1258,20 +1016,20 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .label-hint {
   font-size: 12px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .upload-zone {
   min-height: 140px;
   padding: 20px;
-  border: 1px dashed var(--border, #d1d5db);
+  border: 1px dashed var(--border);
   border-radius: 12px;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   transition: border-color 0.2s ease, background-color 0.2s ease;
   cursor: pointer;
   display: flex;
@@ -1280,19 +1038,19 @@ onMounted(async () => {
 
 .upload-zone.is-dragover {
   border-color: var(--el-color-primary);
-  background: rgba(64, 158, 255, 0.05);
+  background: var(--primary-light);
 }
 
 .upload-zone.is-done {
   border-style: solid;
-  border-color: #67c23a;
-  background: rgba(103, 194, 58, 0.04);
+  border-color: var(--success);
+  background: var(--success-light);
 }
 
 .upload-zone.is-error {
   border-style: solid;
-  border-color: #f56c6c;
-  background: rgba(245, 108, 108, 0.04);
+  border-color: var(--danger);
+  background: var(--danger-light);
 }
 
 .upload-zone.is-disabled {
@@ -1308,6 +1066,7 @@ onMounted(async () => {
 .zone-empty,
 .zone-state {
   width: 100%;
+  min-width: 0;
 }
 
 .zone-empty {
@@ -1315,7 +1074,7 @@ onMounted(async () => {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -1341,11 +1100,11 @@ onMounted(async () => {
 }
 
 .file-icon.success {
-  color: #67c23a;
+  color: var(--success);
 }
 
 .file-icon.error {
-  color: #f56c6c;
+  color: var(--danger);
 }
 
 .file-name {
@@ -1357,13 +1116,15 @@ onMounted(async () => {
 }
 
 .error-text {
-  color: #f56c6c;
+  color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .progress-text {
   margin-top: 8px;
   display: inline-block;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -1376,7 +1137,7 @@ onMounted(async () => {
 }
 
 .submit-note {
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1396,23 +1157,23 @@ onMounted(async () => {
 }
 
 .score-name {
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .score-summary {
   font-size: 14px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .score-comment {
   margin: 16px 0 0;
-  color: var(--text, #1f2937);
+  color: var(--text);
   line-height: 1.6;
 }
 
 .history-section {
   border-radius: 12px;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   padding: 24px;
 }
 
@@ -1431,7 +1192,7 @@ onMounted(async () => {
 
 .section-header p {
   margin: 0;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1442,7 +1203,7 @@ onMounted(async () => {
 }
 
 .history-item {
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -1467,7 +1228,7 @@ onMounted(async () => {
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1479,13 +1240,14 @@ onMounted(async () => {
 
 .history-desc,
 .history-comment {
+  overflow-wrap: anywhere;
   margin: 10px 0 0;
-  color: var(--text, #1f2937);
+  color: var(--text);
   line-height: 1.6;
 }
 
 .history-comment {
-  color: var(--text-secondary, #4b5563);
+  color: var(--text-secondary);
 }
 
 .history-actions {

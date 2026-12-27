@@ -6,6 +6,7 @@ const ERROR_MESSAGES = {
   AI_QUEUE_FULL: 'AI 评分排队已满，请稍后重新提交或使用人工评分。',
   AI_QUOTA_EXCEEDED: '今日 AI 评分额度已用完，请使用人工评分或稍后再试。',
   AI_TIMEOUT: 'AI 评分超时，请使用人工评分。',
+  AI_OUTPUT_TRUNCATED: 'AI 评分输出已截断，请使用人工评分，并联系管理员检查作业评分输出上限。',
   AI_OUTPUT_INVALID: 'AI 评分结果未通过校验，请使用人工评分。',
   AI_SOURCE_UNAVAILABLE: '服务暂时无法读取上传文件，请使用人工评分。',
   AI_SOURCE_UNVERIFIED: '上传文件与提交记录不一致，无法进行 AI 评分。',

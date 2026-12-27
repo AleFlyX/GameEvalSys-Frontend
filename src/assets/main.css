@@ -1,118 +1,148 @@
-/* ============ 全局 CSS 变量定义（浅色主题） ============ */
+/* 页面和组件只按用途选色。Element Plus 和原生控件共享相同的根主题。 */
 :root {
-  /* ===== Element Plus 通用配色 ===== */
-  --primary: rgba(6, 164, 255, 0.717);
-  --primary-light: #ecf5ff;
-  --primary-havy: #409eff;
-  --primary-hover: #66b1ff;
-  --primary-box-shadow: rgba(1, 166, 255, 0.429);
-  --warning: #ffaa00;
-  --warning-light: #ffeecc;
-  --danger: #f56c6c;
-  --danger-hover: #f78989;
-  --danger-light: #ffd4d4;
-  --success: #66cc66;
-  --success-light: #e6ffe6;
-
-  /* ===== 通用背景与阴影 ===== */
-  --light-gray-background: #e3e5e7;
-  --gray-box-shadow: rgba(128, 128, 128, 0.381);
-  --gray-border: rgba(228, 228, 228, 0.5);
-  --box-background: #f8f9fabb;
-  --modal-background: rgba(0, 0, 0, 0.5);
-  --main: #ecf5ff;
-
-  /* =====（浅色主题） ===== */
-  /* 背景色 */
   --bg-primary: #f5f7fa;
-  --bg-gradient-1: rgba(14, 165, 233, 0.22);
-  --bg-gradient-2: rgba(59, 130, 246, 0.2);
+  --surface: #ffffff;
+  --card-bg: rgba(255, 255, 255, 0.94);
+  --bg-secondary: #f0f4f9;
+  --bg-hover: #e5edf7;
+  --border: #dce4ee;
+  --text: #162135;
+  --text-secondary: #485970;
+  --text-disabled: #607089;
 
-  /* 卡片 */
-  --card-bg: rgba(255, 255, 255, 0.9);
+  --link-primary: #1559bd;
+  --link-hover: #104595;
+  --primary-light: #e8f2ff;
+  --accent-teal: #087173;
+  --accent-purple: #6040b6;
+  --success: #096a48;
+  --success-light: #def6ec;
+  --warning: #8b4c07;
+  --warning-light: #fff2d5;
+  --danger: #b6253e;
+  --danger-hover: #92132b;
+  --danger-light: #ffeaed;
+  --info: #425776;
+  --info-light: #e9eff6;
+
+  --input-bg: #f8fafc;
+  --input-bg-focus: var(--surface);
+  --input-border: #ccd6e4;
+  --input-border-hover: #8a9db7;
+  --input-border-focus: rgba(37, 99, 235, 0.42);
+
+  /* 白字实色控件与浅底状态标签使用不同的配色。 */
+  --on-accent: #ffffff;
+  --success-solid: #087551;
+  --danger-solid: #c33349;
+  --warning-solid: #a85209;
+  --btn-primary: linear-gradient(135deg, #2563db, #1d4ed8);
+  --accent-gradient: linear-gradient(135deg, #205ac5, #08767d);
+  --btn-shadow: 0 10px 24px rgba(37, 99, 235, 0.24);
+  --btn-shadow-hover: 0 12px 28px rgba(37, 99, 235, 0.34);
+
+  --bg-gradient-1: rgba(14, 165, 233, 0.14);
+  --bg-gradient-2: rgba(59, 130, 246, 0.12);
+  --page-background: linear-gradient(165deg, var(--bg-primary), var(--primary-light));
+  --brand-background: linear-gradient(135deg, #2459bd, #33459e);
   --card-backdrop: blur(10px);
-  --card-border: 1px solid rgba(255, 255, 255, 0.75);
-  --card-shadow: 0 18px 45px rgba(30, 64, 175, 0.16);
-
-  /* 文本 */
-  --text: #0f172a;
-  --text-secondary: rgba(0, 0, 0, 0.6);
-  --text-disabled: rgba(0, 0, 0, 0.48);
-
-  /* 输入框 */
-  --input-bg: rgba(248, 250, 252, 0.95);
-  --input-bg-focus: #ffffff;
-  --input-border: #dce4f0;
-  --input-border-hover: #cdd8e7;
-  --input-border-focus: rgba(37, 99, 235, 0.3);
-
-  /* 边框 */
-  --border: #e2e8f0;
-
-  /* 按钮 */
-  --btn-primary: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  --btn-shadow: 0 10px 24px rgba(37, 99, 235, 0.3);
-  --btn-shadow-hover: 0 12px 28px rgba(37, 99, 235, 0.36);
-
-  /* 错误和成功 */
-  --error: #ef4444;
-  --link-primary: #0071e3;
-  --mask-bg: rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 4px 14px rgba(31, 47, 70, 0.07);
+  --shadow-md: 0 12px 28px rgba(31, 47, 70, 0.12);
+  --card-shadow: 0 18px 45px rgba(30, 64, 175, 0.13);
+  --loading-mask: #fffffff2;
+  --mask-bg: rgba(15, 23, 42, 0.5);
 }
 
-/* ============ 暗黑主题变量覆盖 ============ */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+
 html[data-theme="dark"] {
-  /* 背景色 */
-  --bg-primary: #1d1d1f;
-  --bg-gradient-1: rgba(10, 90, 200, 0.2);
-  --bg-gradient-2: rgba(59, 130, 246, 0.15);
+  color-scheme: dark;
+  --bg-primary: #141922;
+  --surface: #202733;
+  --card-bg: var(--surface);
+  --bg-secondary: #293342;
+  --bg-hover: #344256;
+  --border: #3d4b5e;
+  --text: #eef3fa;
+  --text-secondary: #c3cede;
+  --text-disabled: #a1b1c6;
 
-  /* 卡片 */
-  --card-bg: #272729;
-  --card-backdrop: blur(20px);
-  --card-border: 1px solid rgba(255, 255, 255, 0.12);
-  --card-shadow: 0 18px 45px rgba(0, 0, 0, 0.5);
+  --link-primary: #8ec5ff;
+  --link-hover: #b5d9ff;
+  --primary-light: #203a59;
+  --accent-teal: #61dfd6;
+  --accent-purple: #c1afff;
+  --success: #6fe4b5;
+  --success-light: #173e36;
+  --warning: #ffcf79;
+  --warning-light: #45351f;
+  --danger: #ff9da9;
+  --danger-hover: #ffc0c8;
+  --danger-light: #492933;
+  --info: #bccde3;
+  --info-light: #2c394a;
 
-  /* 文本 */
-  --text: #f5f5f7;
-  --text-secondary: rgba(255, 255, 255, 0.8);
-  --text-disabled: rgba(255, 255, 255, 0.48);
+  --input-bg: #283240;
+  --input-bg-focus: #303d4e;
+  --input-border: #51627a;
+  --input-border-hover: #8399b5;
+  --input-border-focus: rgba(104, 176, 255, 0.58);
 
-  /* 输入框 */
-  --input-bg: #3a3a3d;
-  --input-bg-focus: #424245;
-  --input-border: #555558;
-  --input-border-hover: #626265;
-  --input-border-focus: rgba(10, 158, 255, 0.3);
-
-  /* 边框 */
-  --border: #424245;
-
-  /* 按钮 */
-  --btn-primary: linear-gradient(135deg, #0071e3 0%, #0a66d2 100%);
-  --btn-shadow: 0 10px 24px rgba(0, 113, 227, 0.2);
-  --btn-shadow-hover: 0 12px 28px rgba(0, 113, 227, 0.25);
-
-  /* 错误和成功 */
-  --error: #f87171;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --link-primary: #0a9eff;
-  --mask-bg: rgba(0, 0, 0, 0.7);
+  --btn-primary: linear-gradient(135deg, #1664c3, #2453b6);
+  --accent-gradient: linear-gradient(135deg, #214d99, #096268);
+  --btn-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+  --btn-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.35);
+  --bg-gradient-1: rgba(37, 119, 231, 0.15);
+  --bg-gradient-2: rgba(48, 118, 170, 0.12);
+  --page-background: linear-gradient(165deg, var(--bg-primary), #182331);
+  --brand-background: linear-gradient(135deg, #09101d, #102646);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.3);
+  --card-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
+  --loading-mask: #202733f2;
+  --mask-bg: rgba(4, 8, 15, 0.72);
 }
 
-/* ============ 全局过渡效果 ============ */
-html {
-  transition:
-    background-color 0.3s ease,
-    color 0.3s ease;
+/* 组件库的表格、输入框以及挂在 body 上的弹层也使用应用表面色。 */
+html:root[data-theme] {
+  --el-bg-color-page: var(--bg-primary);
+  --el-bg-color: var(--surface);
+  --el-bg-color-overlay: var(--surface);
+  --el-fill-color-blank: var(--surface);
+  --el-fill-color-light: var(--bg-secondary);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text-secondary);
+  --el-text-color-secondary: var(--text-disabled);
+  --el-text-color-placeholder: var(--text-disabled);
+  --el-border-color: var(--border);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  background: var(--bg-primary);
+  color: var(--text);
+}
+
+/* 加载层承载提示文字，弹窗背后的遮罩只需要压暗页面。 */
+.el-loading-mask {
+  --el-mask-color: var(--loading-mask);
+  --el-color-primary: var(--link-primary);
+}
+
+/* Element Plus 默认提示框使用反色，深色主题下改用浮层底色。 */
+html[data-theme="dark"] .el-popper.el-tooltip.is-dark {
+  --el-popper-bg-color-dark: var(--bg-secondary);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .el-popper.el-tooltip.is-dark > .el-popper__arrow::before {
+  border-color: var(--border);
 }
 
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--bg-primary);
-  color: var(--text);
   font-family:
     "Inter",
     -apple-system,
@@ -126,39 +156,3 @@ body {
     "Helvetica Neue",
     sans-serif;
 }
-
-/* @import './base.css';
-
-#app {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  font-weight: normal;
-}
-
-a,
-.green {
-  text-decoration: none;
-  color: hsla(160, 100%, 37%, 1);
-  transition: 0.4s;
-  padding: 3px;
-}
-
-@media (hover: hover) {
-  a:hover {
-    background-color: hsla(160, 100%, 37%, 0.2);
-  }
-}
-
-@media (min-width: 1024px) {
-  body {
-    display: flex;
-    place-items: center;
-  }
-
-  #app {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 0 2rem;
-  }
-} */

@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { readStorageConfig } from "./storage.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 /**
@@ -52,6 +53,7 @@ const resolveFromRoot = (value, fallback) => {
  * @property {string} logFormat - morgan 日志格式字符串
  */
 export const config = {
+  storage: readStorageConfig(process.env),
   serviceName: "upload-bff",
   projectRoot,
   env: process.env.NODE_ENV || "development",

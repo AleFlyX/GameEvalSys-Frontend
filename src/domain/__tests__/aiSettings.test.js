@@ -5,6 +5,8 @@ import {
   AI_EDITABLE_FORM_FIELDS,
   AI_FEATURES,
   AI_READONLY_FIELDS,
+  AI_RECOMMENDED_LIMITS,
+  supportsFeatureLimits,
   AI_SETTINGS_DEFAULTS,
   buildAiSettingsPayload,
   createAiSettingsForm,
@@ -43,6 +45,14 @@ function serverSettings(overrides = {}) {
     requestsPerMinute: 4,
     maxOutputTokens: 2048,
     timeoutSeconds: 25,
+    reportMaxOutputTokens: 512,
+    reviewMaxOutputTokens: 256,
+    submissionMaxOutputTokens: 4096,
+    reportTimeoutSeconds: 25,
+    reviewTimeoutSeconds: 20,
+    submissionTimeoutSeconds: 25,
+    rubricBriefMaxChars: 7500,
+    submissionMaterialMaxChars: 22000,
     reportWorkerEnabled: true,
     reportWorkers: 1,
     reportLeaseSeconds: 60,
@@ -70,6 +80,54 @@ function validateWith(overrides = {}, context = existingKey) {
 function allRuntimeFalse() {
   return { rubricDraft: false, review: false, report: false, submission: false };
 }
+
+describe("per-feature limits", () => {
+  it("previews only the recommended limits without replacing a budget, switch, model or key", () => {
+    const before = validForm({ dailyTokens: 12345, reportEnabled: false, apiKey: TEST_KEY });
+    const preview = { ...before, ...AI_RECOMMENDED_LIMITS };
+    expect(preview).toEqual({
+      ...before, maxOutputTokens: 8192, timeoutSeconds: 90, rubricBriefMaxChars: 8000,
+      reviewMaxOutputTokens: 256, reviewTimeoutSeconds: 30,
+      reportMaxOutputTokens: 512, reportTimeoutSeconds: 30, reportLeaseSeconds: 60,
+      submissionMaxOutputTokens: 8192, submissionTimeoutSeconds: 120,
+      submissionMaterialMaxChars: 32000, submissionLeaseSeconds: 150,
+    });
+    expect(validateAiSettings(preview, existingKey).valid).toBe(true);
+    expect(buildAiSettingsPayload(preview)).toEqual(preview);
+  });
+
+  it("keeps a legacy server on its existing contract and shared lease rules", () => {
+    const legacy = serverSettings();
+    expect(supportsFeatureLimits(legacy)).toBe(true);
+    for (const field of ["reportMaxOutputTokens", "reportTimeoutSeconds", "submissionMaxOutputTokens",
+      "submissionTimeoutSeconds", "reviewMaxOutputTokens", "reviewTimeoutSeconds",
+      "rubricBriefMaxChars", "submissionMaterialMaxChars"]) delete legacy[field];
+    expect(supportsFeatureLimits(legacy)).toBe(false);
+    const form = createAiSettingsForm(legacy);
+    expect(form).toMatchObject({ reportMaxOutputTokens: 2048, submissionTimeoutSeconds: 25 });
+    const oldPayload = buildAiSettingsPayload(form, { legacy: true });
+    expect(Object.keys(oldPayload).sort()).toEqual(Object.keys(legacy).filter(
+      (field) => !AI_READONLY_FIELDS.includes(field),
+    ).sort());
+    form.timeoutSeconds = 26;
+    expect(validateAiSettings(form, { ...existingKey, legacy: true }).errors.timeoutSeconds).toContain("1–25");
+    form.timeoutSeconds = 8;
+    form.submissionLeaseSeconds = 13;
+    expect(validateAiSettings(form, { ...existingKey, legacy: true }).valid).toBe(true);
+  });
+
+  it("uses independently configured timeouts when checking each lease", () => {
+    const limits = { timeoutSeconds: 90, reportTimeoutSeconds: 10, submissionTimeoutSeconds: 120,
+      reportLeaseSeconds: 15, submissionLeaseSeconds: 125 };
+    expect(validateWith(limits).valid).toBe(true);
+    const errors = validateWith({ ...limits, reportLeaseSeconds: 14, submissionLeaseSeconds: 124 }).errors;
+    expect(errors.reportLeaseSeconds).toContain("至少 15 秒");
+    expect(errors.submissionLeaseSeconds).toContain("至少 125 秒");
+    const ready = describeAiReadiness(serverSettings({ ...limits, submissionLeaseSeconds: 120, runtime: allRuntimeFalse() }));
+    expect(ready.features.find(f => f.key === "report").reasons.join("")).not.toContain("租约");
+    expect(ready.features.find(f => f.key === "submission").reasons.join("")).toContain("租约");
+  });
+});
 
 describe("normalizeAiSettings", () => {
   it("preserves a complete server payload", () => {
@@ -217,6 +275,14 @@ describe("buildAiSettingsPayload", () => {
       requestsPerMinute: 4,
       maxOutputTokens: 2048,
       timeoutSeconds: 25,
+      reportMaxOutputTokens: 512,
+      reviewMaxOutputTokens: 256,
+      submissionMaxOutputTokens: 4096,
+      reportTimeoutSeconds: 25,
+      reviewTimeoutSeconds: 20,
+      submissionTimeoutSeconds: 25,
+      rubricBriefMaxChars: 7500,
+      submissionMaterialMaxChars: 22000,
       reportWorkerEnabled: true,
       reportWorkers: 1,
       reportLeaseSeconds: 60,
@@ -265,6 +331,14 @@ describe("buildAiSettingsPayload", () => {
         "requestsPerMinute",
         "maxOutputTokens",
         "timeoutSeconds",
+        "reportMaxOutputTokens",
+        "reviewMaxOutputTokens",
+        "submissionMaxOutputTokens",
+        "reportTimeoutSeconds",
+        "reviewTimeoutSeconds",
+        "submissionTimeoutSeconds",
+        "rubricBriefMaxChars",
+        "submissionMaterialMaxChars",
         "reportWorkerEnabled",
         "reportWorkers",
         "reportLeaseSeconds",
@@ -455,8 +529,16 @@ describe("validateAiSettings", () => {
 
   const numericRangeCases = [
     { field: "requestsPerMinute", label: "每分钟请求上限", range: "1–1,000", min: 1, max: 1000 },
-    { field: "maxOutputTokens", label: "单次最大输出 Token", range: "1–32,768", min: 1, max: 32768 },
-    { field: "timeoutSeconds", label: "请求超时时间（秒）", range: "1–25", min: 1, max: 25 },
+    { field: "maxOutputTokens", label: "标准草稿/调整单次最大输出 Token", range: "1–32,768", min: 1, max: 32768 },
+    { field: "timeoutSeconds", label: "标准草稿/调整请求超时时间（秒）", range: "1–100", min: 1, max: 100 },
+    { field: "reportTimeoutSeconds", label: "统计报告请求超时时间（秒）", range: "1–300", min: 1, max: 300 },
+    { field: "reviewTimeoutSeconds", label: "评审复核请求超时时间（秒）", range: "1–30", min: 1, max: 30 },
+    { field: "submissionTimeoutSeconds", label: "作业参考评分请求超时时间（秒）", range: "1–300", min: 1, max: 300 },
+    { field: "reportMaxOutputTokens", label: "统计报告单次最大输出 Token", range: "1–32,768", min: 1, max: 32768 },
+    { field: "reviewMaxOutputTokens", label: "评审复核单次最大输出 Token", range: "1–32,768", min: 1, max: 32768 },
+    { field: "submissionMaxOutputTokens", label: "作业参考评分单次最大输出 Token", range: "1–32,768", min: 1, max: 32768 },
+    { field: "rubricBriefMaxChars", label: "课程简述字数上限", range: "20–8,000", min: 20, max: 8000 },
+    { field: "submissionMaterialMaxChars", label: "作业材料字符上限", range: "2,000–64,000", min: 2000, max: 64000 },
     { field: "reportWorkers", label: "报告任务 Worker 数量", range: "1–16", min: 1, max: 16 },
     { field: "submissionWorkers", label: "作业评分任务 Worker 数量", range: "1–16", min: 1, max: 16 },
     { field: "reportQueueLimit", label: "报告任务队列上限", range: "1–10,000", min: 1, max: 10000 },
@@ -481,7 +563,7 @@ describe("validateAiSettings", () => {
     "validates $field within [$min, $max]",
     ({ field, label, range, min, max }) => {
       // 租约字段用最小超时时间 1 秒，使租约下限恰为 6 秒。
-      const base = field.endsWith("LeaseSeconds") ? { timeoutSeconds: 1 } : {};
+      const base = field.endsWith("LeaseSeconds") ? { reportTimeoutSeconds: 1, submissionTimeoutSeconds: 1 } : {};
       expect(validateWith({ ...base, [field]: min }).errors[field]).toBeUndefined();
       expect(validateWith({ ...base, [field]: max }).errors[field]).toBeUndefined();
       expect(validateWith({ ...base, [field]: min - 1 }).errors[field]).toBe(
@@ -507,34 +589,34 @@ describe("validateAiSettings", () => {
   });
 
   it("requires the report lease to be at least timeout + 5 seconds", () => {
-    const tooShort = validateWith({ timeoutSeconds: 25, reportLeaseSeconds: 29 });
+    const tooShort = validateWith({ reportTimeoutSeconds: 25, reportLeaseSeconds: 29 });
     expect(tooShort.errors.reportLeaseSeconds).toBe(
       "报告任务租约时长（秒）需不小于请求超时时间 + 5 秒（当前超时时间 25 秒，至少 30 秒）",
     );
-    expect(validateWith({ timeoutSeconds: 25, reportLeaseSeconds: 30 }).valid).toBe(true);
-    expect(validateWith({ timeoutSeconds: 25, reportLeaseSeconds: 60 }).valid).toBe(true);
-    expect(validateWith({ timeoutSeconds: 10, reportLeaseSeconds: 14 }).errors.reportLeaseSeconds).toBe(
+    expect(validateWith({ reportTimeoutSeconds: 25, reportLeaseSeconds: 30 }).valid).toBe(true);
+    expect(validateWith({ reportTimeoutSeconds: 25, reportLeaseSeconds: 60 }).valid).toBe(true);
+    expect(validateWith({ reportTimeoutSeconds: 10, reportLeaseSeconds: 14 }).errors.reportLeaseSeconds).toBe(
       "报告任务租约时长（秒）需不小于请求超时时间 + 5 秒（当前超时时间 10 秒，至少 15 秒）",
     );
-    expect(validateWith({ timeoutSeconds: 10, reportLeaseSeconds: 15 }).valid).toBe(true);
+    expect(validateWith({ reportTimeoutSeconds: 10, reportLeaseSeconds: 15 }).valid).toBe(true);
   });
 
   it("requires the submission lease to be at least timeout + 5 seconds", () => {
-    const tooShort = validateWith({ timeoutSeconds: 25, submissionLeaseSeconds: 29 });
+    const tooShort = validateWith({ submissionTimeoutSeconds: 25, submissionLeaseSeconds: 29 });
     expect(tooShort.errors.submissionLeaseSeconds).toBe(
       "作业评分任务租约时长（秒）需不小于请求超时时间 + 5 秒（当前超时时间 25 秒，至少 30 秒）",
     );
-    expect(validateWith({ timeoutSeconds: 25, submissionLeaseSeconds: 30 }).valid).toBe(true);
+    expect(validateWith({ submissionTimeoutSeconds: 25, submissionLeaseSeconds: 30 }).valid).toBe(true);
   });
 
   it("skips the lease cross-field check when timeout itself is invalid", () => {
-    const result = validateWith({ timeoutSeconds: 26, reportLeaseSeconds: 60 });
-    expect(result.errors.timeoutSeconds).toContain("1–25");
+    const result = validateWith({ reportTimeoutSeconds: 301, reportLeaseSeconds: 60 });
+    expect(result.errors.reportTimeoutSeconds).toContain("1–300");
     expect(result.errors.reportLeaseSeconds).toBeUndefined();
   });
 
   it("does not report the lease message for a lease outside its base range", () => {
-    const result = validateWith({ timeoutSeconds: 25, reportLeaseSeconds: 5 });
+    const result = validateWith({ reportTimeoutSeconds: 25, reportLeaseSeconds: 5 });
     expect(result.errors.reportLeaseSeconds).toBe("报告任务租约时长（秒）需为 6–600 之间的整数");
   });
 
@@ -662,10 +744,11 @@ describe("describeAiReadiness", () => {
 
   it("explains an invalid timeout and does not derive lease reasons from it", () => {
     const readiness = describeAiReadiness(
-      serverSettings({ timeoutSeconds: 30, runtime: allRuntimeFalse() }),
+      serverSettings({ timeoutSeconds: 101, reportTimeoutSeconds: 301, runtime: allRuntimeFalse() }),
     );
     const byKey = Object.fromEntries(readiness.features.map((feature) => [feature.key, feature]));
-    expect(byKey.rubric.reasons).toContain("请求超时时间不在 1–25 秒范围内");
+    expect(byKey.rubric.reasons).toContain("请求超时时间不在 1–100 秒范围内");
+    expect(byKey.report.reasons).toContain("请求超时时间不在 1–300 秒范围内");
     expect(byKey.report.reasons.join("；")).not.toContain("租约时长");
     expect(byKey.submission.reasons.join("；")).not.toContain("租约时长");
   });

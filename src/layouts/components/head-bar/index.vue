@@ -12,14 +12,7 @@
         </div>
 
         <div class="personal-info" v-if="userStore.isLogin">
-          <button class="theme-toggle-btn" @click="toggleTheme" :title="isDarkMode ? '切换到浅色模式' : '切换到深色模式'">
-            <el-icon v-if="isDarkMode">
-              <Sunny />
-            </el-icon>
-            <el-icon v-else>
-              <Moon />
-            </el-icon>
-          </button>
+          <ThemeToggle />
 
           <el-dropdown trigger="click" @command="handleCommand" placement="bottom-end">
             <div class="user-trigger">
@@ -91,6 +84,7 @@ import { useRoute, useRouter } from "vue-router";
 import { computed, ref } from "vue";
 import { useUserStore } from "@/stores/modules/userStore";
 import { useLoading } from "@/composables/useLoading";
+import ThemeToggle from "@/components/common/ThemeToggle.vue";
 import { useMessage } from "@/composables/useMessage";
 import { userApi } from "@/api/user";
 import { elementIconMap } from "@/utils/elementIcons";
@@ -103,40 +97,12 @@ defineOptions({
   name: "HeadBar"
 });
 
-const { User, SwitchButton, Setting, Link, Sunny, Moon } = elementIconMap;
+const { User, SwitchButton, Setting, Link } = elementIconMap;
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 const message = useMessage();
-import { useTheme } from "@/composables/useTheme";
-import { onMounted } from 'vue';
-import { showMsgBox } from "@/utils/ConfirmBox";
-
-const { isDarkMode, toggleTheme: baseToggleTheme, initTheme } = useTheme();
-
-// 组件挂载时如果需要可以再次验证，由于应用通常只需要初始化一次，可以在全局，也可以在head-bar
-onMounted(() => {
-  initTheme();
-});
-
-// 为保证稳定性，这里我们只是包装一下切换逻辑：
-const toggleTheme = () => {
-  const handleToggleTheme = () => {
-    const nextTheme = isDarkMode.value ? 'light' : 'dark';
-    baseToggleTheme(nextTheme);
-  };
-
-  if (!isDarkMode.value) {
-    showMsgBox('暗夜模式正处于测试中，是否切换？', '页面有部分内容未完全适配', { 'type': 'warning' }).then((confirmed) => {
-      if (confirmed) {
-        handleToggleTheme();
-      }
-    });
-  } else {
-    handleToggleTheme();
-  }
-};
 
 const title = computed(() => {
   return route.meta?.title || "";
@@ -237,20 +203,20 @@ const handleCommand = (command) => {
   z-index: 100;
   width: 100%;
   box-sizing: border-box;
-  background-color: var(--card-bg, #ffffff);
+  background-color: var(--card-bg);
   padding: 0 24px;
   min-height: 60px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid var(--border, #f0f0f0);
+  border-bottom: 1px solid var(--border);
 }
 
 .title {
   font-size: 18px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text);
   letter-spacing: 0.3px;
   white-space: nowrap;
   overflow: hidden;
@@ -268,37 +234,6 @@ const handleCommand = (command) => {
   gap: 16px;
 }
 
-/* Theme Toggle Button */
-.theme-toggle-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: none;
-  background-color: var(--bg-secondary, #f3f4f6);
-  color: var(--text-secondary, #4b5563);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  outline: none;
-}
-
-.theme-toggle-btn:hover {
-  background-color: var(--el-color-primary-light-9, #ecf5ff);
-  color: var(--el-color-primary, #409eff);
-}
-
-html[data-theme="dark"] .theme-toggle-btn {
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #e5e7eb;
-}
-
-html[data-theme="dark"] .theme-toggle-btn:hover {
-  background-color: rgba(64, 158, 255, 0.15);
-  color: #409eff;
-}
-
 /* User Trigger */
 .user-trigger {
   display: flex;
@@ -314,18 +249,14 @@ html[data-theme="dark"] .theme-toggle-btn:hover {
 }
 
 .user-trigger:hover {
-  background-color: var(--bg-hover, rgba(0, 0, 0, 0.04));
-}
-
-html[data-theme="dark"] .user-trigger:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--bg-hover);
 }
 
 .avatar-gradient {
-  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
   border: 2px solid transparent;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2);
+  box-shadow: var(--shadow-sm);
 }
 
 .avatar-text {
@@ -336,7 +267,7 @@ html[data-theme="dark"] .user-trigger:hover {
 .username {
   font-size: 14px;
   font-weight: 500;
-  color: var(--text-regular, #4b5563);
+  color: var(--text-secondary);
   max-width: 120px;
   white-space: nowrap;
   overflow: hidden;
@@ -344,13 +275,13 @@ html[data-theme="dark"] .user-trigger:hover {
 }
 
 .dropdown-icon {
-  color: var(--text-secondary, #9ca3af);
+  color: var(--text-secondary);
   font-size: 14px;
   transition: transform 0.3s ease;
 }
 
 .user-trigger:hover .dropdown-icon {
-  color: var(--text-primary, #1f2937);
+  color: var(--text);
 }
 
 /* Dropdown Menu overrides */
@@ -362,11 +293,7 @@ html[data-theme="dark"] .user-trigger:hover {
 :global(.modern-dropdown .dropdown-header) {
   padding: 10px 16px 12px;
   margin-bottom: 4px;
-  border-bottom: 1px solid var(--border-light, #f3f4f6);
-}
-
-html[data-theme="dark"] :global(.modern-dropdown .dropdown-header) {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--border);
 }
 
 :global(.modern-dropdown .header-info) {
@@ -378,34 +305,30 @@ html[data-theme="dark"] :global(.modern-dropdown .dropdown-header) {
 :global(.modern-dropdown .header-name) {
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-primary, #111827);
+  color: var(--text);
 }
 
 :global(.modern-dropdown .header-role) {
   font-size: 12px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 :global(.modern-dropdown .danger-item) {
-  color: var(--danger, #ef4444);
+  color: var(--danger);
 }
 
 :global(.modern-dropdown .danger-item:hover) {
-  color: var(--danger-hover, #dc2626) !important;
-  background-color: var(--danger-light, #fef2f2) !important;
-}
-
-html[data-theme="dark"] :global(.modern-dropdown .danger-item:hover) {
-  background-color: rgba(239, 68, 68, 0.1) !important;
+  color: var(--danger-hover) !important;
+  background-color: var(--danger-light) !important;
 }
 
 .header-btn {
   padding: 0 20px;
   height: 36px;
-  background: var(--primary, #3b82f6);
+  background: var(--btn-primary);
   border: none;
   border-radius: 18px;
-  color: #fff;
+  color: var(--on-accent);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -413,8 +336,8 @@ html[data-theme="dark"] :global(.modern-dropdown .danger-item:hover) {
 }
 
 .header-btn:hover {
-  background: var(--primary-hover, #2563eb);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  filter: brightness(1.05);
+  box-shadow: var(--btn-shadow-hover);
 }
 
 @media (max-width: 768px) {

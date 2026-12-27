@@ -445,7 +445,7 @@
                   <h2 class="section-title">预算与限流</h2>
                   <p class="section-desc">
                     每日 Token 预算按功能分别计算（0–2,000,000,000）；总开关与对应功能均开启时预算必须大于 0。
-                    请求限流、单次输出上限与超时时间对所有 AI 请求生效。
+                    请求频率共用同一上限。输出上限设置过低时，生成结果可能被截断。
                   </p>
                 </div>
               </div>
@@ -494,47 +494,49 @@
                 <p class="field-hint">所有 AI 请求共享的每分钟上限（1–1,000）；超出后请求会被限流。</p>
               </el-form-item>
 
-              <el-form-item
-                label="单次最大输出 Token"
-                prop="maxOutputTokens"
-                :error="fieldErrors.maxOutputTokens"
-              >
-                <el-input-number
-                  v-model="form.maxOutputTokens"
-                  class="number-input"
-                  id="ai-settings-max-output-tokens"
-                  controls-position="right"
-                  :min="AI_SETTINGS_LIMITS.maxOutputTokens.min"
-                  :max="AI_SETTINGS_LIMITS.maxOutputTokens.max"
-                  :step="1"
-                  :precision="0"
-                  aria-label="单次最大输出 Token"
-                  data-testid="ai-settings-max-output-tokens"
-                />
-                <p class="field-hint">单次 AI 输出上限（1–32,768）；设置过小可能导致结果被截断。</p>
-              </el-form-item>
+            </div>
 
-              <el-form-item
-                label="请求超时时间（秒）"
-                prop="timeoutSeconds"
-                :error="fieldErrors.timeoutSeconds"
-              >
-                <el-input-number
-                  v-model="form.timeoutSeconds"
-                  class="number-input"
-                  id="ai-settings-timeout-seconds"
-                  controls-position="right"
-                  :min="AI_SETTINGS_LIMITS.timeoutSeconds.min"
-                  :max="AI_SETTINGS_LIMITS.timeoutSeconds.max"
-                  :step="1"
-                  :precision="0"
-                  aria-label="请求超时时间（秒）"
-                  data-testid="ai-settings-timeout-seconds"
-                />
-                <p class="field-hint">
-                  单次 AI 请求超时时间（1–25 秒）；后台任务租约必须不小于该值 + 5 秒。
+            <div class="limits-toolbar">
+              <div>
+                <h3 class="worker-title">{{ legacy ? "通用请求限制" : "分业务请求限制" }}</h3>
+                <p class="field-hint" v-if="legacy">当前后端版本仅支持共享输出上限和超时。</p>
+                <p class="field-hint" v-else>
+                  推荐值会填入输入和输出上限、超时及两项任务租约。预算和开关保持不变，保存后生效。
                 </p>
-              </el-form-item>
+              </div>
+              <el-button v-if="!legacy" type="primary" plain :disabled="loading || saving"
+                data-testid="ai-settings-use-recommended" @click="applyRecommendedLimits">
+                填入推荐值
+              </el-button>
+            </div>
+            <p v-if="previewingLimits" class="limits-preview" role="status">
+              推荐值已填入，尚未保存。请核对下方各项设置和后台任务租约，确认后点击「保存配置」。
+            </p>
+            <div v-for="item in limitRows" :key="item.key" class="limit-row">
+              <strong class="limit-label">{{ item.label }}</strong>
+              <div class="field-grid">
+                <el-form-item v-for="field in item.fields" :key="field.name"
+                  :label="field.label" :prop="field.name" :error="fieldErrors[field.name]">
+                  <el-input-number
+                    v-model="form[field.name]"
+                    class="number-input"
+                    :id="field.testId"
+                    controls-position="right"
+                    :min="field.range.min"
+                    :max="field.range.max"
+                    :step="1"
+                    :precision="0"
+                    :aria-label="item.label + field.label"
+                    :data-testid="field.testId"
+                  />
+                  <p class="field-hint">
+                    {{ field.range.min.toLocaleString() }}–{{ field.range.max.toLocaleString() }}
+                    <template v-if="!legacy && form[field.name] !== saved[field.name]">
+                      · 已保存 {{ saved[field.name] }}
+                    </template>
+                  </p>
+                </el-form-item>
+              </div>
             </div>
           </el-card>
 
@@ -547,8 +549,7 @@
                   <h2 class="section-title">后台任务与租约</h2>
                   <p class="section-desc">
                     后台任务线程数（Worker 数量）变更后需重启后端才能完全生效；任务开关、租约时长与队列上限保存后立即生效。
-                    租约时长需不小于超时时间 + 5 秒且不超过 600 秒（按当前超时时间至少
-                    {{ leaseMinSeconds }} 秒）。
+                    租约至少要比对应业务的超时长 5 秒，最多 600 秒。
                   </p>
                 </div>
               </div>
@@ -618,7 +619,7 @@
                       :data-testid="group.leaseTestId"
                     />
                     <p class="field-hint">
-                      {{ group.leaseHint }}（当前至少 {{ leaseMinSeconds }} 秒）。
+                      {{ group.leaseHint }}（当前至少 {{ leaseMinSeconds(group.key) }} 秒）。
                     </p>
                   </el-form-item>
 
@@ -779,7 +780,7 @@ import {
   Setting,
   WarningFilled,
 } from "@element-plus/icons-vue";
-import { AI_SETTINGS_LIMITS } from "@/domain/aiSettings";
+import { AI_FEATURES, AI_SETTINGS_LIMITS } from "@/domain/aiSettings";
 import { useAiSettings } from "./composables/useAiSettings";
 
 defineOptions({
@@ -800,6 +801,9 @@ const {
   apiKeyStatus,
   readiness,
   apiKeyPlaceholder,
+  legacy,
+  previewingLimits,
+  applyRecommendedLimits,
   leaseMinSeconds,
   loadSettings,
   saveSettings,
@@ -860,6 +864,34 @@ const budgetFields = [
     hint: "用于作业 AI 参考评分；已开启「作业 AI 参考评分」时需大于 0。",
   },
 ];
+
+function limitField(name, label, range = AI_SETTINGS_LIMITS[name]) {
+  const testId = "ai-settings-" + name.replace(/[A-Z]/g, (ch) => "-" + ch.toLowerCase());
+  return { name, label, range, testId };
+}
+
+const limitRows = computed(() => {
+  const rows = (legacy.value ? AI_FEATURES.slice(0, 1) : AI_FEATURES).map((feature) => ({
+    key: feature.key,
+    label: legacy.value ? "全部业务" : feature.shortLabel,
+    fields: [
+      limitField(feature.outputField, "单次最大输出 Token", AI_SETTINGS_LIMITS.maxOutputTokens),
+      limitField(feature.timeoutField, "请求超时（秒）",
+        legacy.value ? AI_SETTINGS_LIMITS.legacyTimeoutSeconds : AI_SETTINGS_LIMITS[feature.timeoutField]),
+    ],
+  }));
+  if (!legacy.value) {
+    rows.push({
+      key: "input",
+      label: "输入材料",
+      fields: [
+        limitField("rubricBriefMaxChars", "课程简述字数上限"),
+        limitField("submissionMaterialMaxChars", "作业材料字符上限"),
+      ],
+    });
+  }
+  return rows;
+});
 
 const workerGroups = [
   {
@@ -972,17 +1004,7 @@ onMounted(() => {
   padding: 32px 0 28px;
   box-sizing: border-box;
   color: var(--text);
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.72), transparent 28%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.08), transparent 22%),
-    linear-gradient(180deg, #eef3fb 0%, #f7f9fd 100%);
-}
-
-html[data-theme="dark"] .ai-settings-page {
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.05), transparent 30%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.18), transparent 24%),
-    linear-gradient(180deg, #1b1b1e 0%, #1d1d1f 100%);
+  background: var(--page-background);
 }
 
 .ai-settings-shell {
@@ -1013,7 +1035,7 @@ html[data-theme="dark"] .ai-settings-page {
   width: 260px;
   height: 260px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.16), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--link-primary) 16%, transparent), transparent 68%);
   pointer-events: none;
 }
 
@@ -1034,9 +1056,9 @@ html[data-theme="dark"] .ai-settings-page {
   width: 56px;
   height: 56px;
   border-radius: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 12px 26px rgba(37, 99, 235, 0.28);
+  color: var(--on-accent);
+  background: var(--btn-primary);
+  box-shadow: var(--btn-shadow);
 }
 
 .ai-hero-copy {
@@ -1084,7 +1106,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.1);
+  background: var(--bg-secondary);
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -1103,7 +1125,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
   text-align: center;
 }
@@ -1128,12 +1150,12 @@ html[data-theme="dark"] .ai-settings-page {
   height: 72px;
   border-radius: 22px;
   color: var(--warning);
-  background: rgba(217, 119, 6, 0.12);
+  background: var(--warning-light);
 }
 
 .ai-state-card--forbidden .ai-state-icon {
   color: var(--danger);
-  background: rgba(239, 68, 68, 0.12);
+  background: var(--danger-light);
 }
 
 .ai-state-title {
@@ -1186,7 +1208,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 18px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
 }
 
@@ -1307,13 +1329,13 @@ html[data-theme="dark"] .ai-settings-page {
 }
 
 .notice-panel--warning {
-  border-color: rgba(217, 119, 6, 0.42);
-  background: rgba(217, 119, 6, 0.09);
+  border-color: color-mix(in srgb, var(--warning) 42%, transparent);
+  background: var(--warning-light);
 }
 
 .notice-panel--info {
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(37, 99, 235, 0.07);
+  border-color: color-mix(in srgb, var(--link-primary) 28%, transparent);
+  background: var(--primary-light);
 }
 
 .notice-icon {
@@ -1322,7 +1344,7 @@ html[data-theme="dark"] .ai-settings-page {
 }
 
 .notice-panel--warning .notice-icon {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .notice-panel--info .notice-icon {
@@ -1398,7 +1420,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 20px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
   color: var(--text);
 }
@@ -1428,7 +1450,7 @@ html[data-theme="dark"] .ai-settings-page {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--link-primary);
-  background: rgba(37, 99, 235, 0.1);
+  background: var(--primary-light);
 }
 
 .section-heading {
@@ -1564,7 +1586,7 @@ html[data-theme="dark"] .ai-settings-page {
 .readonly-value code {
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--bg-hover);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--text);
@@ -1577,6 +1599,34 @@ html[data-theme="dark"] .ai-settings-page {
 
 .number-input :deep(.el-input__inner) {
   text-align: left;
+}
+
+.limits-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+
+.limits-preview {
+  color: var(--link-primary);
+  margin: 8px 0 14px;
+  font-size: 13px;
+}
+
+.limit-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 18%) minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.limit-label {
+  color: var(--text);
+  font-size: 13px;
 }
 
 /* ---------- 后台任务 ---------- */
@@ -1605,7 +1655,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.07);
+  background: var(--bg-secondary);
 }
 
 .worker-grid {
@@ -1629,7 +1679,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.07);
+  background: var(--bg-secondary);
 }
 
 .readonly-label {
@@ -1671,7 +1721,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(14px);
 }
 
@@ -1691,12 +1741,12 @@ html[data-theme="dark"] .ai-settings-page {
   height: 8px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 0 3px var(--success-light);
 }
 
 .action-dot.is-saving {
   background: var(--warning);
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2);
+  box-shadow: 0 0 0 3px var(--warning-light);
   animation: ai-pulse 1.1s ease-in-out infinite;
 }
 
@@ -1734,6 +1784,7 @@ html[data-theme="dark"] .ai-settings-page {
 /* ---------- 响应式 ---------- */
 
 @media (max-width: 860px) {
+  .limit-row,
   .field-grid {
     grid-template-columns: minmax(0, 1fr);
   }

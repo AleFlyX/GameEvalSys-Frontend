@@ -1,6 +1,6 @@
 <template>
   <div class="not-found-page">
-    <el-icon size="80" color="#f56c6c">
+    <el-icon size="80" color="var(--danger)">
       <QuestionFilled />
     </el-icon>
     <h2 class="not-found-title">404 - 页面不存在</h2>

@@ -1,203 +1,134 @@
 <template>
-  <el-collapse class="ai-reference" v-model="opened">
-    <el-collapse-item name="ai">
-      <template #title>
-        <span class="title">AI 评分参考</span>
-        <el-tag size="small" :type="statusTag.type" effect="plain">{{ statusTag.label }}</el-tag>
-        <el-tag
-          v-if="state === 'READY' && score?.aiConfidence !== null && score?.aiConfidence !== undefined"
-          class="confidence"
-          size="small"
-          type="success"
-        >
-          置信度 {{ confidenceLabel }}
-        </el-tag>
+  <div class="ai-reference">
+    <section class="sheet overview">
+      <div class="line">
+        <h2>AI 评分参考</h2>
+        <template v-if="ready">
+          <span class="total"><b>{{ scoreText(score.totalScore) }}</b> / {{ scoreText(score.maxScore) }}</span>
+          <span v-if="score.aiConfidence != null" class="muted end">置信度 {{ Math.round(score.aiConfidence * 100) }}%</span>
+        </template>
+        <el-tag v-else :type="tag.type" effect="plain">{{ tag.label }}</el-tag>
+      </div>
+      <template v-if="ready">
+        <p v-if="score.comment">{{ score.comment }}</p>
+        <details v-if="score.aiReasoning" class="reason">
+          <summary>判断说明与材料覆盖</summary>
+          <p>{{ score.aiReasoning }}</p>
+        </details>
       </template>
-
-      <div v-if="state === 'EMPTY'" class="state-block">
-        <el-empty description="暂无 AI 评分结果" :image-size="64" />
-        <p class="hint">可以直接在下方填写分数和评语完成人工评分。</p>
+      <div v-else class="notice" role="status">
+        <p>{{ notice }}</p>
+        <el-button v-if="!loading" size="small" @click="$emit('refresh')">刷新状态</el-button>
       </div>
-
-      <div v-else-if="state === 'QUEUED' || state === 'GENERATING'" class="state-block">
-        <el-icon class="is-loading"><Loading /></el-icon>
-        <p>{{ state === 'QUEUED' ? 'AI 评分已排队，等待生成。' : 'AI 正在阅读作业并按评分标准生成参考分…' }}</p>
-        <p class="hint">生成完成后会自动显示，也可以直接使用下方人工评分。</p>
+    </section>
+    <section v-if="groups.length" class="sheet">
+      <div class="line">
+        <h2>按评分标准审阅</h2>
+        <span class="muted">{{ groups.length }} 组，{{ score.dimensionScores.length }} 项</span>
+        <el-button link type="primary" class="end" @click="toggleAll">{{ allOpen ? '全部收起' : '全部展开' }}</el-button>
       </div>
-
-      <div v-else-if="state === 'FAILED'" class="state-block">
-        <el-alert
-          :title="errorMessage"
-          type="warning"
-          :closable="false"
-          show-icon
-        />
-        <p class="hint">本次未产生 AI 参考分，不影响人工评分和最终成绩提交。</p>
-        <div class="state-actions">
-          <el-button size="small" @click="$emit('refresh')">刷新状态</el-button>
-        </div>
-      </div>
-
-      <template v-else>
-        <div class="total-line">
-          <span>AI 参考总分</span>
-          <strong>{{ score.totalScore }} / {{ score.maxScore }}</strong>
-        </div>
-        <div class="dimension-list" v-if="score.dimensionScores?.length">
-          <div v-for="dimension in score.dimensionScores" :key="dimension.dimensionId || dimension.dimensionName"
-            class="dimension-row">
-            <div class="dimension-head">
-              <span>{{ dimension.dimensionName || dimension.name }}</span>
-              <strong>{{ dimension.score }} / {{ dimension.maxScore }}</strong>
+      <section v-for="(group, i) in groups" :key="group.key" class="group">
+        <button type="button" class="group-heading" :aria-expanded="open.has(group.key)" @click="toggle(group.key)">
+          <el-icon :class="{ rotated: open.has(group.key) }"><ArrowRight /></el-icon>
+          <span>{{ group.name }}</span>
+          <strong>{{ group.score }} / {{ group.maxScore }}</strong>
+        </button>
+        <div v-if="open.has(group.key)" class="body">
+          <p v-if="group.description" class="muted">{{ group.description }}</p>
+          <article v-for="(item, j) in group.items" :key="item.dimensionId || j">
+            <div class="line">
+              <span class="index">{{ i + 1 }}.{{ j + 1 }}</span>
+              <h3>{{ item.dimensionName || item.name || '未命名指标' }}</h3>
+              <strong class="end">{{ scoreText(item.score) }} / {{ scoreText(item.maxScore) }}</strong>
             </div>
-            <p v-if="dimension.comment" class="dimension-comment">{{ dimension.comment }}</p>
-            <p v-if="dimension.aiEvidence" class="evidence">依据：{{ dimension.aiEvidence }}</p>
-          </div>
+            <p v-if="item.description" class="muted">{{ item.description }}</p>
+            <details v-if="item.rubricLevels?.length">
+              <summary>评分档位</summary>
+              <div v-for="(level, n) in item.rubricLevels" :key="n" class="level">
+                <b>{{ level.label }}（{{ level.minScore }}–{{ level.maxScore }} 分）</b>
+                {{ level.description }}
+              </div>
+            </details>
+            <p v-if="item.comment">{{ item.comment }}</p>
+            <p v-if="item.aiEvidence" class="evidence"><b>依据</b>&ensp;{{ item.aiEvidence }}</p>
+            <div v-if="edits.has(item.dimensionId)" class="line grading">
+              <b>教师给分</b>
+              <el-input-number :model-value="edits.get(item.dimensionId).score" :min="Number(item.minScore || 0)"
+                :max="Number(item.maxScore)" :precision="2" :step="0.5" controls-position="right"
+                :disabled="busy" :aria-label="group.name + ' ' + item.dimensionName + '给分'"
+                @update:model-value="$emit('adjust', item.dimensionId, $event)" />
+            </div>
+          </article>
         </div>
-        <div v-if="score.comment" class="comment-block">
-          <span class="comment-label">AI 评语</span>
-          <p class="comment">{{ score.comment }}</p>
-        </div>
-        <div v-if="score.aiReasoning" class="reasoning-block">
-          <span class="comment-label">判断说明</span>
-          <p class="comment">{{ score.aiReasoning }}</p>
-        </div>
-        <div class="state-actions">
-          <el-button type="primary" plain size="small" @click="$emit('adopt', score)">采纳 AI 评分</el-button>
-        </div>
-      </template>
-    </el-collapse-item>
-  </el-collapse>
+      </section>
+    </section>
+  </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
-import { Loading } from '@element-plus/icons-vue';
-
-import {
-  aiScoreErrorMessage,
-  aiScoreStatusTag,
-  resolveAiScoreState,
-} from '@/domain/submissionAiScore';
+import { computed, ref, watch } from 'vue';
+import { ArrowRight } from '@element-plus/icons-vue';
+import { aiScoreErrorMessage, aiScoreStatusTag, resolveAiScoreState } from '@/domain/submissionAiScore';
+import { groupDimensions, scoreText } from '@/domain/submissionGrading';
 
 const props = defineProps({
-  score: { type: Object, default: null }
+  score: { type: Object, default: null },
+  adjustments: { type: Array, default: () => [] },
+  loading: Boolean, busy: Boolean, failed: Boolean,
 });
-
-defineEmits(['adopt', 'refresh']);
-
-// Default open so a finished reference is visible; failed/pending states still explain themselves.
-const opened = ref(['ai']);
-
+defineEmits(['refresh', 'adjust']);
 const state = computed(() => resolveAiScoreState(props.score));
-const statusTag = computed(() => aiScoreStatusTag(props.score));
-const confidenceLabel = computed(() => `${Math.round(Number(props.score?.aiConfidence || 0) * 100)}%`);
-const errorMessage = computed(() => aiScoreErrorMessage(props.score?.errorCode));
+const ready = computed(() => state.value === 'READY');
+const tag = computed(() => props.loading ? { type: 'info', label: '读取中' }
+  : props.failed ? { type: 'danger', label: '读取失败' } : aiScoreStatusTag(props.score));
+const notice = computed(() => {
+  if (props.loading) return '正在读取评分参考…';
+  if (props.failed) return '未能读取 AI 评分，可刷新状态或直接人工评分。';
+  if (state.value === 'FAILED') return aiScoreErrorMessage(props.score?.errorCode);
+  if (state.value === 'QUEUED') return '正在排队，完成后将自动更新。也可以直接人工评分。';
+  if (state.value === 'GENERATING') return '正在按指标评分，完成后将自动更新。也可以直接人工评分。';
+  return '这份作业暂无 AI 评分记录，可直接人工评分。';
+});
+const edits = computed(() => new Map(props.adjustments.map(item => [item.dimensionId, item])));
+const groups = computed(() => ready.value ? groupDimensions(props.score.dimensionScores) : []);
+const open = ref(new Set());
+watch(groups, list => { open.value = new Set(list.slice(0, 1).map(g => g.key)); }, { immediate: true });
+const allOpen = computed(() => groups.value.every(group => open.value.has(group.key)));
+function toggle(key) {
+  if (open.value.has(key)) open.value.delete(key);
+  else open.value.add(key);
+}
+function toggleAll() {
+  open.value = new Set(allOpen.value ? [] : groups.value.map(group => group.key));
+}
 </script>
 
 <style scoped>
-.ai-reference {
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.title {
-  margin-right: 10px;
-  font-weight: 600;
-}
-
-.confidence {
-  margin-left: 8px;
-}
-
-.state-block {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.state-block p {
-  margin: 0;
-  line-height: 1.7;
-}
-
-.state-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.state-block .state-actions {
-  justify-content: center;
-}
-
-.hint {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.total-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card-bg);
-}
-
-.dimension-list {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.dimension-row {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.dimension-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.dimension-comment,
-.evidence {
-  margin: 0;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  font-size: 13px;
-}
-
-.evidence {
-  color: var(--text-secondary);
-}
-
-.comment-block,
-.reasoning-block {
-  margin-top: 10px;
-}
-
-.comment-label {
-  display: block;
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-
-.comment {
-  margin: 0;
-  color: var(--text-secondary);
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
+.ai-reference, .overview, .body, article { display: grid; gap: 14px; }
+.ai-reference { min-width: 0; align-content: start; }
+.sheet { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 20px; min-width: 0; }
+.line, .notice { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.end { margin-left: auto; }
+h2, h3, p { margin: 0; }
+h2 { font-size: 17px; }
+h3 { font-size: 15px; flex: 1; }
+p, h3, .level, .group-heading span { overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.7; }
+.muted, .level { color: var(--text-secondary); }
+.total b { color: var(--link-primary); font-size: 28px; line-height: 1; }
+summary { cursor: pointer; color: var(--link-primary); width: fit-content; }
+.level, .reason p { margin-top: 8px; }
+.group { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.group-heading { display: grid; align-items: start; grid-template-columns: auto 1fr auto; width: 100%;
+  cursor: pointer; border: 0; background: var(--el-fill-color-light); padding: 15px; color: inherit;
+  font: inherit; font-weight: 600; gap: 10px; text-align: left; line-height: 1.7; }
+.group-heading:hover { background: var(--el-fill-color); }
+.group-heading:focus-visible { outline-offset: -3px; }
+.group-heading strong, .index, .grading { color: var(--link-primary); }
+.el-icon { margin-top: 5px; transition: transform .2s; }
+.rotated { transform: rotate(90deg); }
+.body { padding: 16px; }
+article { gap: 9px; }
+article + article { border-top: 1px solid var(--border); padding-top: 16px; }
+.index { padding: 2px 8px; background: var(--el-color-primary-light-9); border-radius: 5px; font-weight: 600; }
+.evidence { padding: 10px 14px; border-left: 3px solid var(--el-color-primary-light-5); background: var(--el-fill-color-lighter); }
 </style>

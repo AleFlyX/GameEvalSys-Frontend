@@ -1,7 +1,7 @@
 <template>
   <div class="scoring-std-form">
     <AiRubricPanel v-if="addMode && aiEnabled" :is-current="isCurrent" :apply-draft="applyDraft" :submitting="submitting"
-      @request-draft="$emit('request-draft', $event)" />
+      :brief-max-chars="briefMaxChars" @request-draft="$emit('request-draft', $event)" />
     <el-form :model="formData" :disabled="!canEdit" status-icon label-width="140px" @submit.prevent>
       <el-form-item prop="name" label="打分标准名">
         <el-input v-model="formData.name" placeholder="打分标准名称" maxlength="30" :count-graphemes="countRubricCharacters" />
@@ -119,6 +119,7 @@ const props = defineProps({
     default: false
   },
   aiEnabled: { type: Boolean, default: false },
+  briefMaxChars: Number,
   submitting: { type: Boolean, default: false },
   isCurrent: { type: Function, required: true },
 });
@@ -252,7 +253,7 @@ defineExpose({
   gap: 12px;
   margin-bottom: 20px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #e4e7ed;
+  border-bottom: 1px solid var(--el-border-color-light);
 }
 
 .standard-total {
@@ -316,7 +317,7 @@ defineExpose({
   min-height: 46px;
   color: var(--el-text-color-placeholder);
   font-size: 13px;
-  border: 1px dashed #dcdfe6;
+  border: 1px dashed var(--el-border-color);
   border-radius: 6px;
   padding: 0 12px;
 }
@@ -325,7 +326,7 @@ defineExpose({
   background: var(--el-bg-color);
   padding: 16px;
   border-radius: 6px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--el-border-color-lighter);
 }
 
 .indicator-item+.indicator-item {

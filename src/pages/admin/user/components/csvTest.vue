@@ -133,14 +133,14 @@ const clearResult = () => {
 .upload-area {
   margin: 20px 0;
   padding: 15px;
-  border: 1px dashed #ccc;
+  border: 1px dashed var(--input-border-hover);
   border-radius: 4px;
 }
 
 .error-message {
-  color: #e53935;
+  color: var(--danger);
   padding: 10px;
-  background: #ffebee;
+  background: var(--danger-light);
   border-radius: 4px;
   margin: 10px 0;
 }
@@ -148,7 +148,7 @@ const clearResult = () => {
 .result-area {
   margin-top: 20px;
   padding: 15px;
-  background: #f5f5f5;
+  background: var(--bg-secondary);
   border-radius: 4px;
 }
 
@@ -162,14 +162,14 @@ pre {
 button {
   margin-left: 15px;
   padding: 6px 12px;
-  background: #2196f3;
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
   border: none;
   border-radius: 4px;
   cursor: pointer;
 }
 
 button:hover {
-  background: #1976d2;
+  filter: brightness(1.05);
 }
 </style>

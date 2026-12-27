@@ -5,7 +5,7 @@
     </template>
     <template #body>
       <div class="progress-main">
-        <el-progress type="dashboard" :percentage="dashboardStats.completionRate" :stroke-width="10" color="#409eff" />
+        <el-progress type="dashboard" :percentage="dashboardStats.completionRate" :stroke-width="10" color="var(--el-color-primary)" />
       </div>
       <p class="progress-desc">
         进行中项目 {{ dashboardStats.ongoingProjects }} 个，已结束 {{ dashboardStats.endedProjects }} 个。
@@ -33,6 +33,6 @@ defineProps({
   margin: 0;
   text-align: center;
   font-size: 13px;
-  color: #637287;
+  color: var(--text-secondary);
 }
 </style>

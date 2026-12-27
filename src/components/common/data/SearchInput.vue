@@ -172,19 +172,15 @@ defineExpose({
   align-items: center;
   padding: 0 14px;
   border-radius: 16px;
-  border: 1px solid var(--border, rgba(219, 228, 240, 0.95));
-  background: var(--card-bg, linear-gradient(180deg, #ffffff 0%, #f9fbff 100%));
-  box-shadow: 0 10px 24px rgba(31, 42, 68, 0.06);
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-sm);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
-html[data-theme="dark"] .search-field {
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
-}
-
 .search-field:focus-within {
-  border-color: rgba(47, 107, 255, 0.4);
-  box-shadow: 0 14px 30px rgba(47, 107, 255, 0.12);
+  border-color: var(--link-primary);
+  box-shadow: 0 0 0 2px var(--input-border-focus);
 }
 
 .search-input {
@@ -193,11 +189,11 @@ html[data-theme="dark"] .search-field {
   border: none;
   outline: none;
   background: transparent;
-  color: var(--text-primary, #30415f);
+  color: var(--text);
 }
 
 .search-input::placeholder {
-  color: var(--text-disabled, #97a6bb);
+  color: var(--text-disabled);
 }
 
 .search-actions {

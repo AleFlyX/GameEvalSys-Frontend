@@ -4,6 +4,7 @@ import { createRenderer, defineComponent, h, nextTick, reactive, ref } from 'vue
 import { createPinia } from 'pinia';
 import { AxiosError } from 'axios';
 import ScoringStdForm from '@/pages/admin/scoring-std/components/ScoringStdForm.vue';
+import { createRubricDraftWait } from '@/pages/admin/scoring-std/composables/rubricDraftTask';
 import ScoringStdOperation from '@/pages/admin/scoring-std/components/ScoringStdOperation.vue';
 import { ACCESS_TOKEN_KEY, USER_INFO_KEY, clearSession, startSession, syncSessionFromStorage } from '@/domain/auth/session';
 import service from '@/utils/request';
@@ -112,6 +113,7 @@ function mount(initial = {}) {
       initData: state.initData,
       addMode: state.addMode,
       aiEnabled: state.aiEnabled,
+      briefMaxChars: state.briefMaxChars,
       editable: true,
       isCurrent: () => state.visible && state.generation === generation,
       onRequestDraft: (event) => requests.push(event),
@@ -164,7 +166,72 @@ afterEach(() => {
   app = undefined;
 });
 
+describe('草稿异步等待', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('每次查询后等 1.5 秒，停止等待同时终止查询和定时器', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const wait = createRubricDraftWait(controller.signal);
+    const first = wait.pause();
+    await vi.advanceTimersByTimeAsync(1500);
+    await expect(first).resolves.toBeUndefined();
+    const second = wait.pause();
+    controller.abort();
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    expect(wait.signal.aborted).toBe(true);
+    wait.finish();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('等待总时长不超过 115 秒，完成后不再接收取消事件', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const wait = createRubricDraftWait(controller.signal);
+    vi.advanceTimersByTime(114999);
+    expect(wait.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(wait.signal.aborted).toBe(true);
+    await expect(wait.pause()).rejects.toMatchObject({ code: 'ECONNABORTED' });
+    wait.finish();
+
+    const completed = createRubricDraftWait(controller.signal);
+    completed.finish();
+    controller.abort();
+    expect(completed.signal.aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('评分标准草稿面板', () => {
+  it.each([[undefined, 2000], [76, 76], [8000, 8000]])(
+    '简述上限 %s 按字符计数，粘贴超长内容时保留原文，缩短后只发起一次生成',
+    async (briefMaxChars, limit) => {
+      const view = mount({ briefMaxChars });
+      const field = '描述课程目标、项目类型和重点考核内容';
+      const brief = '课'.repeat(limit - 1) + '📚';
+      view.click('AI 生成评分标准');
+      await nextTick();
+      view.input(field, brief + '长');
+      await nextTick();
+      expect(text(view.root)).toContain('超出 1 字');
+      expect(view.value(field)).toBe(brief + '长');
+      view.click('生成草稿');
+      expect(view.requests).toHaveLength(0);
+
+      view.input(field, brief);
+      await nextTick();
+      expect(text(view.root)).not.toContain('超出 1 字');
+      view.click('生成草稿');
+      view.click('生成草稿');
+      expect(view.requests).toHaveLength(1);
+      expect(view.requests[0].params.brief).toBe(brief);
+      await nextTick();
+      view.click('停止等待');
+      expect(view.requests[0].signal.aborted).toBe(true);
+    },
+  );
+
   it('预览与覆盖取消保留原表，重复填入使用新行，手改后得到合法的总分 78 表单', async () => {
     const view = mount();
     view.input('打分标准名称', '手工原稿');

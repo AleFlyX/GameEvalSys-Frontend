@@ -1,7 +1,7 @@
 <template>
   <section class="stats-grid">
     <StatCard label="总提交" :value="stats.total" icon="Document" icon-bg="var(--primary-light)"
-      icon-color="var(--primary-havy)" />
+      icon-color="var(--link-primary)" />
     <StatCard label="待评分" :value="stats.pending" icon="Clock" icon-bg="var(--warning-light)"
       icon-color="var(--warning)" />
     <StatCard label="已评分" :value="stats.scored" icon="Checked" icon-bg="var(--success-light)"

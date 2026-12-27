@@ -101,7 +101,7 @@ onUnmounted(() => {
   position: relative;
   width: 300px;
   height: 50px;
-  background: #eef2f6;
+  background: var(--bg-secondary);
   border-radius: 25px;
   overflow: hidden;
   cursor: pointer;
@@ -113,8 +113,8 @@ onUnmounted(() => {
   left: 0;
   width: 50px;
   height: 50px;
-  background: #3b82f6;
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
   border-radius: 25px;
   display: flex;
   align-items: center;
@@ -131,6 +131,6 @@ onUnmounted(() => {
 .position-info {
   margin-top: 12px;
   font-size: 14px;
-  color: #334155;
+  color: var(--text);
 }
 </style>

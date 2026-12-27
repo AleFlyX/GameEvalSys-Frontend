@@ -269,6 +269,45 @@ function emitSessionEvent(event) {
   });
 }
 
+// 页面和连续请求只属于打开时的登录会话。同一会话的跨标签令牌轮换可继续使用。
+export function trackSessionOwner(onChange = () => {}) {
+  const { userInfo, sid } = readSession();
+  const matches = (current) =>
+    !!current.token &&
+    current.sid === sid &&
+    String(current.userInfo?.id) === String(userInfo?.id);
+  let epoch = getSessionEpoch();
+  let active = true;
+  const unsubscribe = subscribeSession((event) => {
+    const rotation = event.type === "synced" && event.tokenChanged && sid;
+    if (!matches(event.session) || (event.epoch !== epoch && !rotation)) {
+      invalidate();
+    } else {
+      epoch = event.epoch;
+    }
+  });
+  function dispose() {
+    active = false;
+    unsubscribe();
+  }
+  function invalidate() {
+    if (!active) return;
+    dispose();
+    onChange();
+  }
+  function isCurrent(requestToken) {
+    // 另一个标签更新了存储，但 storage 通知可能尚未送达。
+    if (!active) return false;
+    const session = readSession();
+    // 写请求派发时还要核对实际将使用的令牌，防止另一标签刚开始改写凭证。
+    const changed = requestToken !== undefined &&
+      (requestToken !== session.token || requestToken !== knownToken);
+    if (changed || epoch !== getSessionEpoch() || !matches(session)) invalidate();
+    return active;
+  }
+  return { isCurrent, dispose };
+}
+
 /* ==================== 写入接口 ==================== */
 
 /**

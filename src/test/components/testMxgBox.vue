@@ -48,7 +48,7 @@ const handleCancel = () => {
 .my-message-box-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--mask-bg);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -56,11 +56,11 @@ const handleCancel = () => {
 }
 
 .my-message-box {
-  background: white;
+  background: var(--surface);
   border-radius: 8px;
   width: 420px;
   padding: 20px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--card-shadow);
 }
 
 .my-message-box__header {
@@ -71,7 +71,7 @@ const handleCancel = () => {
 
 .my-message-box__content {
   margin-bottom: 20px;
-  color: #606266;
+  color: var(--text-secondary);
 }
 
 .my-message-box__footer {
@@ -87,13 +87,14 @@ const handleCancel = () => {
 }
 
 .my-message-box__btn--cancel {
-  background: #fff;
-  border: 1px solid #dcdfe6;
+  background: var(--bg-secondary);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .my-message-box__btn--confirm {
-  background: #409eff;
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
 }
 
 /* 过渡动画 */

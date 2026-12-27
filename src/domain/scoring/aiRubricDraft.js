@@ -8,6 +8,29 @@ import {
 const hasOnlyFields = (record, allowed) => record !== null && typeof record === 'object' &&
   !Array.isArray(record) && Object.keys(record).every((key) => allowed.includes(key));
 
+export const LEGACY_BRIEF_MAX_CHARS = 2000;
+
+export function rubricDraftCapabilities(data) {
+  const limit = data?.rubricBriefMaxChars;
+  const enabled = data?.rubricDraft === true;
+  return {
+    enabled,
+    asTask: enabled && data.rubricAsync === true,
+    briefMaxChars: Number.isInteger(limit) && limit >= 20 && limit <= 8000 ? limit : LEGACY_BRIEF_MAX_CHARS,
+  };
+}
+
+export function readRubricTask(task, expectedId) {
+  const { taskId, status, result } = task ?? {};
+  if (typeof taskId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(taskId) ||
+      (expectedId !== undefined && expectedId !== taskId) ||
+      (status !== 'PENDING' && status !== 'READY') ||
+      (status === 'READY' && (!result || typeof result !== 'object'))) {
+    throw new Error('草稿任务状态无效');
+  }
+  return task;
+}
+
 export function isValidRubricDraft(draft, { totalScore, includeRubricLevels }) {
   if (!Number.isInteger(totalScore) || totalScore < 1 || totalScore > 100 ||
       !hasOnlyFields(draft, ['name', 'categories']) || !isRubricText(draft.name, 1, 30) ||
@@ -115,8 +138,10 @@ export function getRubricDraftFailure(error) {
     return '草稿请求超时。请稍后重新发起。';
   }
   if (status === 429 || code === 'AI_QUOTA_EXCEEDED') return 'AI 草稿额度已用完或请求过于频繁，请稍后再试。';
+  if (code === 'AI_OUTPUT_TRUNCATED') return 'AI 草稿输出已截断。请精简简述、关闭分档说明，或联系管理员提高草稿输出上限。';
   if (status === 422 || code === 'AI_OUTPUT_INVALID') return 'AI 输出未通过草稿校验，请修改输入后再试。';
   if (status === 403) return '当前账号无法使用 AI 草稿功能。';
+  if (status === 404) return '草稿任务已过期或不可用，请重新生成。';
   if (status === 409 || result?.code === 409) {
     return result?.retryable === true
       ? '该草稿请求仍在处理中，请稍候。'

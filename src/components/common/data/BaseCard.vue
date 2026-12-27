@@ -57,9 +57,7 @@ defineProps({
 
 <style scoped>
 .base-card {
-  --card-surface: var(--card-bg, rgba(255, 255, 255, 0.92));
-  --card-border: var(--border, rgba(225, 233, 244, 0.95));
-  --card-shadow: 0 10px 28px rgba(31, 42, 68, 0.08);
+  --card-surface: var(--card-bg);
   --card-radius: 16px;
   --card-padding: 18px;
   --card-gap: 14px;
@@ -84,20 +82,8 @@ defineProps({
   opacity: 1;
 }
 
-html[data-theme="dark"] .base-card {
-  --card-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-}
-
 .base-card.variant-soft {
-  --card-surface: var(--bg-secondary, rgba(248, 251, 255, 0.96));
-}
-
-.base-card.variant-outline {
-  background: var(--card-bg, rgba(255, 255, 255, 0.86));
-}
-
-.base-card.variant-highlight {
-  background: var(--card-bg, linear-gradient(180deg, rgba(246, 249, 255, 0.98), rgba(255, 255, 255, 0.96)));
+  --card-surface: var(--bg-secondary);
 }
 
 .base-card__header,
@@ -122,16 +108,16 @@ html[data-theme="dark"] .base-card {
 }
 
 .base-card.shadow-always {
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-sm);
 }
 
 .base-card.shadow-hover,
 .base-card.shadow-never {
-  border-color: var(--card-border);
+  border-color: var(--border);
 }
 
 .base-card.shadow-hover:hover {
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-sm);
   --card-hover-offset: -3px;
 }
 
@@ -147,7 +133,7 @@ html[data-theme="dark"] .base-card {
 .base-card--interactive:hover {
   --card-hover-offset: -5px;
   --card-hover-scale: 1.01;
-  box-shadow: 0 14px 32px rgba(31, 42, 68, 0.12);
+  box-shadow: var(--shadow-md);
   filter: brightness(1.02);
 }
 

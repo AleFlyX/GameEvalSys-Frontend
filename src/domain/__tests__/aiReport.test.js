@@ -14,11 +14,17 @@ import {
 } from "@/domain/auth/session";
 import {
   decodeReportFile,
+  reportErrorText,
   useAiReport,
 } from "@/pages/admin/project/statistic/detail/composables/useAiReport";
 
 vi.mock("@/composables/useMessage", () => ({ useMessage: () => ({ error: vi.fn() }) }));
 vi.mock("@/utils/ConfirmBox", () => ({ showMsgBox: vi.fn() }));
+
+it("报告区分模型输出截断与校验错误", () => {
+  expect(reportErrorText("AI_OUTPUT_TRUNCATED", "失败")).toContain("截断");
+  expect(reportErrorText("AI_OUTPUT_INVALID", "失败")).toContain("校验");
+});
 
 const projectA = "9007199254740993";
 const projectB = "9007199254740995";

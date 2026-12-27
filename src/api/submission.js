@@ -7,7 +7,7 @@ const LEGACY_TOKEN_KEY = "token";
 
 const uploadClient = axios.create({
   baseURL: import.meta.env.VITE_UPLOAD_BASE_URL || "/api/upload",
-  timeout: 0,
+  timeout: 5 * 60 * 1000,
 });
 
 function getAccessToken() {
@@ -20,7 +20,7 @@ uploadClient.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
-});
+}, undefined, { synchronous: true });
 
 uploadClient.interceptors.response.use(
   (response) => response.data,
@@ -88,6 +88,7 @@ export const normalizeSubmissionProject = (project = {}) => {
  * @returns {Object} - 正常化后的提交记录
  */
 export const normalizeSubmissionRecord = (record = {}) => ({
+  aiSummary: record.aiSummary ?? null,
   id: pickFirstDefined(record, ['id']),
   projectId: pickFirstDefined(record, ['projectId', 'project_id']),
   projectName: pickFirstDefined(record, ['projectName', 'project_name', 'name'], ''),
@@ -180,6 +181,7 @@ export const createUploadSession = ({
   fileSize,
   chunkSize,
   totalChunks,
+  signal,
 }) => {
   return uploadClient.post('/session', {
     fileHash,
@@ -189,7 +191,7 @@ export const createUploadSession = ({
     fileSize,
     chunkSize,
     totalChunks,
-  });
+  }, { signal });
 };
 
 /**
@@ -199,8 +201,9 @@ export const createUploadSession = ({
  * @param {number} param0.totalChunks - 总分块数
  * @returns {Promise}
  */
-export const checkUploadedChunks = ({ uploadId, projectId, fileType }) => {
+export const checkUploadedChunks = ({ uploadId, projectId, fileType, signal }) => {
   return uploadClient.get('/check', {
+    signal,
     params: { uploadId, projectId, fileType },
   });
 };
@@ -228,6 +231,7 @@ export const uploadSubmissionChunk = ({
   fileType,
   projectId,
   onUploadProgress,
+  signal,
 }) => {
   const formData = new FormData();
   formData.append('chunk', chunk, fileName);
@@ -236,7 +240,7 @@ export const uploadSubmissionChunk = ({
   formData.append('totalChunks', totalChunks);
   appendUploadMeta(formData, { uploadId, fileHash, fileName, fileType, projectId });
 
-  return uploadClient.post('/chunk', formData, { onUploadProgress });
+  return uploadClient.post('/chunk', formData, { onUploadProgress, signal });
 };
 
 /**
@@ -251,12 +255,13 @@ export const uploadSubmissionDirect = ({
   fileType,
   projectId,
   onUploadProgress,
+  signal,
 }) => {
   const formData = new FormData();
   formData.append('file', file, fileName);
   appendUploadMeta(formData, { fileHash, fileName, fileType, projectId });
 
-  return uploadClient.post('/direct', formData, { onUploadProgress });
+  return uploadClient.post('/direct', formData, { onUploadProgress, signal });
 };
 
 /**
@@ -278,6 +283,7 @@ export const mergeSubmissionChunks = ({
   projectId,
   totalChunks,
   timeout,
+  signal,
 }) => {
   return uploadClient.post('/merge', {
     uploadId,
@@ -286,7 +292,7 @@ export const mergeSubmissionChunks = ({
     fileType,
     projectId,
     totalChunks,
-  }, { timeout });
+  }, { timeout, signal });
 };
 
 export const normalizeSubmissionStats = (stats = {}) => ({
@@ -337,6 +343,12 @@ export const getGradingSubmissionList = (params = {}) => {
   return service.get('/submissions/grading-list', { params: defaultParams });
 };
 
+export function getSubmissionFile(path, isSessionCurrent) {
+  return service.get(path, {
+    responseType: 'blob', timeout: 300000, handleErrorLocally: true, isSessionCurrent,
+  });
+}
+
 export const getSubmissionDetail = (submissionId) => {
   return service.get(`/submissions/${submissionId}`);
 };
@@ -345,12 +357,12 @@ export const getSubmissionAiScore = (submissionId) => {
   return service.get(`/submissions/${submissionId}/ai-score`);
 };
 
-export const submitSubmissionScore = (submissionId, params) => {
-  return service.post(`/submissions/${submissionId}/score`, params);
+export const submitSubmissionScore = (submissionId, params, isSessionCurrent) => {
+  return service.post(`/submissions/${submissionId}/score`, params, { isSessionCurrent });
 };
 
-export const finalizeSubmissionScore = (submissionId, params = {}) => {
-  return service.put(`/submissions/${submissionId}/score/finalize`, params);
+export const finalizeSubmissionScore = (submissionId, params = {}, isSessionCurrent) => {
+  return service.put(`/submissions/${submissionId}/score/finalize`, params, { isSessionCurrent });
 };
 
 export const returnSubmission = (submissionId, params) => {

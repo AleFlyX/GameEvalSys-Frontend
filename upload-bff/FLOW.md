@@ -1,4 +1,4 @@
-前端哈希/断点续传、BFF 鉴权限流、直传/分片、合并落盘、文件元数据返回、Java 最终业务提交。
+前端哈希/断点续传、BFF 鉴权限流、直传/分片、合并存储、文件元数据返回、Java 最终业务提交。
 
 ```mermaid
 flowchart TD
@@ -15,14 +15,14 @@ flowchart TD
   AuthCheck -- "是" --> UploadMode{"上传模式"}
 
   UploadMode -- "direct" --> DirectValidate["校验 projectId / fileType / 扩展名 / 大小 / Magic Number"]
-  DirectValidate --> DirectStore["保存完整文件到 uploads/yyyy/mm/dd"]
-  DirectStore --> Done["返回 fileId / filePath / fileHash / size / projectId"]
+  DirectValidate --> DirectStore["写入本地目录或 S3 私有桶"]
+  DirectStore --> Done["返回文件元数据与签名回执"]
 
   UploadMode -- "chunked" --> ChunkStats["读取 temp 中已上传分片"]
   ChunkStats --> Missing["返回 uploadedChunks / missingChunks"]
   Missing --> UploadChunks["前端并发上传缺失分片 POST /api/upload/chunk"]
   UploadChunks --> ChunkValidate["校验分片索引 / chunkHash / 大小 / 第 0 片 Magic Number"]
-  ChunkValidate --> SaveChunk["保存 chunk-xxxxx.part 到 temp/fileHash目录"]
+  ChunkValidate --> SaveChunk["保存 chunk-xxxxx.part 到 temp/chunks/uploadId 目录"]
   SaveChunk --> AllChunks{"所有分片上传完成?"}
   AllChunks -- "否" --> UploadChunks
   AllChunks -- "是" --> MergeReq["POST /api/upload/merge"]
@@ -30,12 +30,12 @@ flowchart TD
   MergeReq --> MergeValidate["校验 fileHash / totalChunks / fileType / projectId"]
   MergeValidate --> MissingCheck{"是否存在缺失分片?"}
   MissingCheck -- "是" --> MissingError["返回 400 + missingChunks"]
-  MissingCheck -- "否" --> MergeFile["按索引顺序合并到 uploads/yyyy/mm/dd"]
-  MergeFile --> SizeCheck["校验合并后文件不超过 maxFileSize"]
-  SizeCheck --> CleanChunks["逐个删除已合并分片文件"]
+  MissingCheck -- "否" --> MergeFile["按索引顺序合并"]
+  MergeFile --> SizeCheck["校验大小及 SHA-256，再完成本地或 S3 写入"]
+  SizeCheck --> CleanChunks["持久化签名回执后清理分片"]
   CleanChunks --> Done
 
-  Done --> Submit["前端两个文件上传完成后 POST /submissions"]
+  Done --> Submit["前端完成所需上传后 POST /submissions"]
   Submit --> JavaRecord["Java 侧登记完整提交记录"]
   JavaRecord --> Closed["上传业务闭环完成"]
 
@@ -61,8 +61,8 @@ flowchart TD
 
 **Diagram Quick Read**
 
-- 主路径：前端算哈希，根据大小选择 `direct` 或 `chunked`，BFF 完成校验、落盘、合并并返回文件元数据；两个文件都上传完成后，前端调用 Java 提交接口登记完整记录。
-- 断点续传：`/check` 以 `fileHash` 查询已存在分片，只上传缺失分片。
-- 闭环标准：不是“文件落盘”就结束，而是最终提交接口成功登记业务元数据后闭环。
-- 关键异常：缺分片返回 `400 + missingChunks`；最终提交失败时文件已落盘，用户可重试提交。
+- 主路径：前端算哈希，根据大小选择 `direct` 或 `chunked`，BFF 完成校验、存储并返回签名回执，所需文件上传完成后，前端调用 Java 提交接口登记完整记录。
+- 断点续传：`/check` 以 `uploadId` 查询已存在分片，只上传缺失分片。
+- 闭环标准：最终提交接口成功登记业务元数据。
+- 关键异常：缺分片返回 `400 + missingChunks`，存储故障返回 503 并保留分片，用户可重试。
 - 当前边界：BFF 负责文件流、校验、存储并返回文件元数据；Java 负责提交记录、业务状态和后续评分链路。

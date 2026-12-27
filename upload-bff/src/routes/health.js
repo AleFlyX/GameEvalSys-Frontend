@@ -22,10 +22,12 @@ healthRouter.get("/health", (_req, res) => {
  * 返回 503 错误，并在响应中包含详细错误信息。
  */
 healthRouter.get("/readyz", async (req, res) => {
-  const checks = await Promise.all([
-    checkPathWritable(config.uploadDir, "UPLOAD_DIR"),
-    checkPathWritable(config.tempDir, "TEMP_DIR"),
-  ]);
+  // A write-only S3 account cannot probe the bucket without creating an object.
+  const checks = [];
+  if (config.storage.mode === "local") {
+    checks.push(await checkPathWritable(config.uploadDir, "UPLOAD_DIR"));
+  }
+  checks.push(await checkPathWritable(config.tempDir, "TEMP_DIR"));
 
   const details = [];
 
@@ -63,8 +65,7 @@ healthRouter.get("/readyz", async (req, res) => {
     service: config.serviceName,
     time: new Date().toISOString(), // 返回当前时间，帮助监控系统判断服务是否响应及时
     details: [
-      { field: "UPLOAD_DIR", path: config.uploadDir, ok: true },
-      { field: "TEMP_DIR", path: config.tempDir, ok: true },
+      ...checks,
       { field: "FILE_RECEIPT_SECRET", ok: true },
     ],
   });

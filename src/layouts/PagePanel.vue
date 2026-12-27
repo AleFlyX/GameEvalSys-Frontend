@@ -48,7 +48,7 @@ defineProps({
   min-height: 100vh;
   padding: 32px 0 28px;
   box-sizing: border-box;
-  background: var(--bg-primary);
+  background: var(--page-background);
 }
 
 .panel-header,

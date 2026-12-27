@@ -272,8 +272,8 @@ watch(() => props.projectId, () => {
   gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e5ebf3;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .score-input-group {
@@ -285,21 +285,21 @@ watch(() => props.projectId, () => {
 
 .score-range {
   font-size: 13px;
-  color: #7b8798;
+  color: var(--text-secondary);
   white-space: nowrap;
   flex: 0 0 auto;
 }
 
 .indicator-desc {
   font-size: 12px;
-  color: #7b8798;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .total-score {
   font-size: 20px;
   font-weight: 700;
-  color: #e53935;
+  color: var(--danger);
   line-height: 1.2;
 }
 

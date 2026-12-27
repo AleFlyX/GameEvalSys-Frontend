@@ -338,7 +338,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 | Store | 文件 | 职责与关键点 |
 | --- | --- | --- |
 | `userStore` | `userStore.js` | 会话与权限状态，见第 6 节 |
-| `themeStore` | `themeStore.js` | 主题状态 `currentTheme`/`effectiveTheme`/`isDarkMode`；`persistTheme` 写 `localStorage.login_theme`；`useTheme()` 负责解析 `auto`、设置 `html[data-theme]` 与 `.dark` class、监听系统主题与跨标签 `storage` 事件 |
+| `themeStore` | `themeStore.js` | `currentTheme` 记录偏好，`effectiveTheme` 根据偏好与系统配色计算。入口 `main.js` 在挂载路由前调用 `initTheme(pinia)`，同步 `html[data-theme]`、Element Plus 的 `.dark`、系统配色和跨标签变化。页面通过 `ThemeToggle.vue` 切换，颜色统一引用 `src/assets/main.css` 的语义变量，Canvas 通过 `useTheme().effectiveTheme` 触发重绘 |
 | `loadingStore` | `loadingStore.js` | 按 key 管理加载计数与延时显示（默认 loading 延迟 200ms、骨架屏 2000ms）；`start/end/isLoading/isSkeleton` |
 | `scoreStore` | `scoreStore.js` | 评分标准与评分记录双层缓存，见 7.2 |
 | `projectStore` | `projectStore.js` | 项目详情双层缓存，见 7.2 |
@@ -366,7 +366,9 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 - `scoringStandard.js` 在读写标准时保留指标的 `rubricLevels`。更新已有指标时，缺失或 `null` 保留原分档，`[]` 清空，非空数组整体替换。档位整数端点必须连续覆盖指标。界面显示低档如 `9 ≤ 分数 < 13`、最高档如 `13 ≤ 分数 ≤ 15`，因此 12.99 与 13 属不同档位。表单实时合计指标满分，人工保存允许总分 78 等非百分制标准。
 - `ScoringStdOperation.vue` 在新建窗读取 `GET /ai/capabilities`，只有 `rubricDraft: true` 才显示草稿面板。面板分别管理当前草稿、待接受的调整和已填入的表单。点击填入覆盖手工输入前需要确认，点击原有「确认」才会保存标准。关闭、切换模式或会话使旧窗口的结果失效。
-- `ScoringApi` 通过统一客户端调用两个草稿接口。每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。草稿请求超时 35 秒，面板显示安全错误提示。停止等待会中止浏览器请求，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。
+- 简述按去除首尾空白后的字符数校验，至少 20 字。上限读取 `rubricBriefMaxChars`，最高 8000 字。旧服务未提供时沿用 2000 字。粘贴超过上限的内容时保留原文、提示超出字数并禁止提交草稿。
+- 仅在 `rubricAsync: true` 时，生成和调整走 `/ai/scoring-standards/drafts/async` 和 `/ai/scoring-standards/drafts/revise/async`。如返回 `PENDING`，每隔 1.5 秒串行查询 `/ai/scoring-standards/drafts/tasks/{taskId}`，直至收到同一任务的 `READY` 结果。异步等待含受理请求最多 115 秒。旧服务继续调用同步接口，超时 35 秒。
+- `ScoringApi` 每次明确发起生成或调整使用独立 `Idempotency-Key`，401 刷新后的同一请求沿用原键。停止等待会中止浏览器请求和轮询，服务端可能继续处理。能力关闭或发现失败时可继续人工新建和编辑。评分标准草稿、项目报告、评分复核和作业评分分别提示 `AI_OUTPUT_TRUNCATED`，引导检查对应的输出上限。
 
 **项目统计报告**
 
@@ -397,7 +399,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 | `userInfo` | `session.startSession`、`session.saveSession({ source: 'profile' })` | `userStore` 初始化、`resolveCacheIdentity`（`scoreStore`/`projectStore` 缓存身份）、菜单缓存身份、`GET /auth/me` 水合 | `clearSession`；损坏 JSON/非对象会被安全清理 |
 | `menuTree:v2:<role>:<id>` | `setDynamicMenuTree` / `dynamicRouteMenu.writeStoredMenuTree` | 当前身份缓存：`readStoredMenuTree`、`bootstrapRoutesFromStorage`、侧边栏 | `resetDynamicRouteState`（登出/`clearSession`/会话失效）；`setDynamicMenuTree([])` 清全部身份缓存并写当前身份空树；按 TTL 24h 过期清理 |
 | `menuTree`（旧） | 仅历史版本 | 迁移读取一次 | 迁移后立即删除；`resetDynamicRouteState`/`clearAllStoredMenuTrees` 也会清理 |
-| `login_theme` | `themeStore.persistTheme` | `themeStore` 初始化、`useTheme` | 不主动清理 |
+| `login_theme` | `themeStore.toggleTheme` | `themeStore.restoreTheme` | 不主动清理，删除后跟随系统 |
 | `game-evaluate:score-cache:v1:<namespace>:score-standards` / `:scoring-records` | `scoreStore` | `scoreStore` | 过期惰性清理/显式 `clear*`；登出/`clearSession`/登录切换/多标签外部退出清空全部已登记用户缓存 key；TTL 见 7.2 |
 | `game-evaluate:project-cache:v1:<namespace>:project-details` | `projectStore` | `projectStore` | 同上 |
 
@@ -415,25 +417,30 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ### 8.1 前端上传
 
-- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩 PPT 的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 计算文件/分片哈希。
-- 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 0 })`，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
+- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩材料的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 按分片计算整包和每片的 SHA-256。收到最终哈希后释放线程，无响应时回退到主线程逐片读取。
+- 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 300000 })`，支持取消请求，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
 - 上传接口封装：`createUploadSession`（`POST /session`）、`checkUploadedChunks`（`GET /check`，参数 `uploadId/projectId/fileType`）、`uploadSubmissionChunk`（`POST /chunk`）、`uploadSubmissionDirect`（`POST /direct`）、`mergeSubmissionChunks`（`POST /merge`）。直传/合并返回的文件对象经 `normalizeUploadedSubmissionFile` 归一化，包含 `filePath`、`fileHash`、`size`、`receipt`（`fileReceipt`）、`receiptExpiresAt` 等字段。
-- 业务提交：两个文件上传完成后，前端调用 Java 后端 `POST /submissions`（`src/api/submission.js` 的 `submissionApi`，经主 `service`）登记业务记录，并携带 `fileReceipt`/`pptReceipt`；查询/打分/返回等接口也在 `submission.js` 中通过主 `service` 调用。
-- 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，达到阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
+- 项目新增和编辑共用作业配置。项目文件必交，答辩材料由项目的 `submissionPptMode` 控制，取值为 `REQUIRED`（必交，兼容旧项目）、`OPTIONAL`（选交）或 `DISABLED`（不收取）。`submissionRequired` 仍表示作业是否必交。
+- `src/domain/submissionFiles.js` 按本次已完成的上传生成 `POST /submissions` 请求。项目文件必须带 `fileReceipt`。选交且已选择材料时须上传成功并携带 `pptReceipt`，也可移除后提交。选交未附或不收取时省略全部 `ppt*` 字段，覆盖提交不会沿用历史答辩材料。
+- 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，超过阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
+
+同一标签页内，`submissionUploadStore` 按项目保留活跃传输和未提交回执。切换路由不会终止上传。取消任务、切换身份或退出会释放任务，回执到期后提示重试。文件和回执仅在内存中保留，刷新或关闭标签页后需重新选择文件。
+
+教师在 `/scoring/submissions` 查看批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`。保存前分片计算 SHA-256 并与详情中的哈希核对，防止重交后按旧文件名保存不同内容。
 
 ### 8.2 `upload-bff/` 服务
 
 - 独立 Node/Express ESM 服务（`upload-bff/src/index.js` → `upload-bff/src/app.js`），默认端口 `3001`；`createApp()` 注册 `requestId`、`helmet`、`cors`、JSON/URL 编码解析、`morgan`、健康检查与 `/api/upload` 路由。
 - 路由（`upload-bff/src/routes/upload.js`）：`POST /session`、`GET /check`、`POST /chunk`、`POST /direct`、`POST /merge`、`POST /receipt`；健康检查 `GET /health`、`GET /readyz`（`upload-bff/src/routes/health.js`）。`/check`、`/chunk`、`/merge`、`/receipt` 以 `uploadId` + 上传会话 manifest 为准；`/session` 创建/复用会话并校验 `fileHash/fileSize/chunkSize/totalChunks` 一致性。
 - 鉴权与限制：`AUTH_MODE=required`（默认）时所有 `/api/upload` 请求必须带 Bearer token；配置 `JWT_SECRET` 后校验 JWT 并从 `userId`/`id`/`sub` 提取用户；`uploadRateLimit` 限流；文件校验（扩展名、Magic Number、大小、分片索引、会话元数据匹配）见 `upload-bff/src/services/`。
-- 存储：文件落盘到 `UPLOAD_DIR`（默认 `./uploads`），临时分片在 `TEMP_DIR`（默认 `./temp`）；`merge` 幂等（会话已 merged 直接返回）；`direct`/`merge` 返回文件元数据并签发 `fileReceipt`（JWT，需要 `FILE_RECEIPT_SECRET` 至少 32 字符，否则返回 503 `FILE_RECEIPT_SECRET_INVALID`；`FILE_RECEIPT_TTL_SECONDS` 默认 1800）。
+- 存储：默认写入 `UPLOAD_DIR`。启用 `SUBMISSION_STORAGE=s3` 后写入私有桶的 `objects/v1/`，写入失败时不签发回执并保留分片。两种模式均使用 `TEMP_DIR` 保存会话与分片；`merge` 幂等（会话已 merged 直接返回）；`direct`/`merge` 返回文件元数据并签发 `fileReceipt`（JWT，需要 `FILE_RECEIPT_SECRET` 至少 32 字符，否则返回 503 `FILE_RECEIPT_SECRET_INVALID`；`FILE_RECEIPT_TTL_SECONDS` 默认 1800）。
 - 环境变量：以 `upload-bff/.env.example` 为准（`PORT`、`JAVA_BACKEND_URL`、`UPLOAD_DIR`、`TEMP_DIR`、`MAX_FILE_SIZE`、`DIRECT_UPLOAD_LIMIT`、`CHUNK_SIZE`、`RATE_LIMIT_*`、`AUTH_MODE`、`JWT_SECRET`、`FILE_RECEIPT_*`、`CORS_ORIGIN` 等）。`JAVA_BACKEND_URL`/回调队列仅旧 callback 兼容代码使用，不影响当前主链路；`upload-bff/.env` 不得提交。
-- 生产告警：`deploy/manual/.env.template` 当前**未包含** `FILE_RECEIPT_SECRET` 等回执配置；若按模板启动 manual 部署，上传在 direct/merge 阶段会因密钥缺失返回 503。部署时需在宿主机 `.env` 中补充（见 `deploy/manual/README.md` 与 `docs/operations/release-rollback.md`）。
-- `upload-bff/README.md` 的“当前状态/接口”章节落后于代码（例如已实现 `/session`、`/receipt` 与回执签发，但仍写“暂未完成”）；以 `upload-bff/src/routes/` 与 `.env.example` 为准，后续维护时同步该 README。
+- `deploy/manual/.env.template` 将 `FILE_RECEIPT_SECRET` 留空。部署时在宿主机 `.env` 填入与 Java 配套的独立随机密钥，至少 32 字符。缺失时 BFF 的 direct/merge 返回 503。
+- 对象存储的配置和联调见 [BFF 手册](upload-bff/README.md)，部署与回退见[手动部署](deploy/manual/README.md)。
 
 ### 8.3 上传相关部署差异
 
-- `deploy/manual`（`docker-compose.yml`）同时启动 `gameevaluate-upload-bff` 与 `gameevaluate-frontend`：Nginx 将 `/api/upload/` 代理到 `http://gameevaluate-upload-bff:3001`，`client_max_body_size 600m`；BFF 端口 `3001:3001`，数据卷 `gameevaluate-upload-data` / `gameevaluate-upload-temp`；前后端共用 `deploy/manual/.env`。
+- `deploy/manual`（`docker-compose.yml`）同时启动 `gameevaluate-upload-bff` 与 `gameevaluate-frontend`：Nginx 将 `/api/upload/` 代理到 `http://gameevaluate-upload-bff:3001`，`client_max_body_size 600m`；BFF 端口 `3001:3001`，数据卷 `gameevaluate-upload-data` / `gameevaluate-upload-temp`；Nginx 仅接收模板需要的 `NGINX_*` 参数，S3 写入凭据只传给 BFF。
 - `deploy/cd` 只部署静态前端 + Nginx，当前**不包含** `upload-bff` 服务，`deploy/cd/nginx.conf` 也没有 `/api/upload/` 的 location；若生产启用作业上传功能，需要另行运行/代理 BFF，或改用 `deploy/manual`。此差异在发布/回滚时需确认（见 `docs/operations/release-rollback.md`）。
 
 ## 9. 构建与部署拓扑
@@ -497,7 +504,7 @@ Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启
 4. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 按会话身份隔离，登出/`clearSession`/切换/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；请求在途期间若会话身份变化（退出/切换/重新登录/多标签外部切换），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存内容为明文 localStorage，登出会清理但同机其他进程仍可能读取，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化，但按身份（namespace + epoch）隔离并在身份切换时清空；评分页直连请求（`useScoringList`、`useGroupScoringRecords`，含 `useScoringList.fetchScoringOverview` 概览）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示；拦截器同步跳过旧身份请求的非 401/业务错误通用提示（旧身份判定与 401 对齐：sid 变化，或 epoch 变化且发起时 token 未变；同会话跨标签 token 轮换不算旧身份）；其他页面（如 `HomePage`、评分提交页 `scoring/submission`、`normal/submission`、`admin/*`、`super-admin/*` 等）直连请求未捕获发起身份，旧身份成功写回与页面/调用方自身错误提示不在此静默口径内（拦截器仅跳过自身通用 toast）。详见 `docs/dev/app-cache.md`。
 5. **B05 前端对齐遗留**：admin 用户表单（`src/components/business/user/user-form/UserForm.vue`、`src/pages/admin/user/components/UserMultiAddForm.vue`）仍显示 `super_admin` 选项，admin 提交被后端拒绝（HTTP 200 + `code=400`），后续应隐藏/禁用或给出明确提示；在线用户/会话页面当前仅 super-admin 菜单入口（`super-monitor-online`），admin 调接口不可踢 `super_admin` 会话；`GET /projects/{id}` 归属限制、刷新成功旧 access 立即失效、刷新失败 HTTP 200 + `code=401` 等见 5.7。
 6. **测试遗留/历史文档**：`src/router/modules/testRoutes.js` 未被引用且其中 `@/test/pages/uploadFile.vue` 不存在；`upload-bff/README.md` 落后于代码（见 8.2，建议后续同步）。`docs/dev/router.md`、`src/domain/dynamicRoutes/README.md` 已于 2026-12-23 按最终实现更新；`docs/dev/dynamic-route-plan.md` 已标注为历史方案（以实现为准）。
-7. **部署差异**：`deploy/cd` 不含 BFF/上传代理；`deploy/manual/.env.template` 缺少 `FILE_RECEIPT_SECRET`/`FILE_RECEIPT_TTL_SECONDS`/`FILE_RECEIPT_ISSUER`/`FILE_RECEIPT_AUDIENCE`（按模板启动 direct/merge 签发回执会 503，需在宿主机 `.env` 补充）；两份 compose 共用镜像名/容器名/端口，不能并行。
+7. `deploy/cd` 不含上传代理和 BFF。`deploy/manual` 提供 BFF 及回执配置模板，部署前需填入密钥。两份 Compose 共用镜像名、容器名和端口，不能并行。
 8. **Nginx 静态回退**：两份配置均为 `try_files $uri $uri/ /index.html`，缺失的 `/assets/*` 会返回 `index.html`（HTTP 200、`text/html`）而非 404；回滚/缓存校验不能只看状态码，需比对内容与资源 hash。
 9. **CD runner 不可用**：self-hosted runner 已废弃、暂无替代；`cd.yml` 仅保留为将来配置（未在真实 runner 验证），当前发布/回滚只能手工执行（见 `docs/operations/release-rollback.md` 与 `docs/dev/ci-cd-alignment.md`）。
 10. **请求 ID 覆盖范围（G06-F）**：主 `request.js` 与 `refreshClient` 已接入 `X-Request-Id`；`src/api/monitor.js`、`src/api/submission.js` 上传客户端尚未接入。后端 filter/CORS/MDC 由并行任务 `backend-obs` 实现，合并后需联调确认 CORS 暴露响应头与日志检索。登录 401、业务错误与重登弹窗为保持既有精确文案未追加请求 ID，requestId 记录在控制台日志与 `error.requestId`。详见 `docs/dev/request-id.md`。

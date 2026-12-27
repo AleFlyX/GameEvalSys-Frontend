@@ -78,7 +78,7 @@ defineProps({
 
 .detail-item span {
   flex: 1;
-  color: #606266;
+  color: var(--el-text-color-regular);
   word-break: break-all;
 }
 

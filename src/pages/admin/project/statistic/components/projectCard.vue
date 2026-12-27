@@ -100,7 +100,6 @@ const selectProject = (project) => {
 <style scoped>
 /* ==================== 项目卡片 ==================== */
 .project-card {
-  /* background-color: #ffffffe1; */
   padding: 20px;
   cursor: pointer;
   min-height: 260px;
@@ -111,7 +110,7 @@ const selectProject = (project) => {
 
 
 .project-card:hover {
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
   border-color: var(--border);
   transform: translateY(-2px);
 }

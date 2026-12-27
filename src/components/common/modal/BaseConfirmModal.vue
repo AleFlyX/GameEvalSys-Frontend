@@ -86,7 +86,7 @@ const handleCancel = () => {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary, #1f2937);
+  color: var(--text);
   line-height: 1.4;
 }
 
@@ -97,7 +97,7 @@ const handleCancel = () => {
 .content p {
   margin: 0;
   font-size: 15px;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
   line-height: 1.6;
 }
 
@@ -106,14 +106,6 @@ const handleCancel = () => {
   justify-content: flex-end;
   gap: 12px;
   padding-top: 24px;
-  border-top: 1px solid var(--border, #e2e8f0);
-}
-
-html[data-theme="dark"] .title h3 {
-  color: var(--text-primary, #f1f5f9);
-}
-
-html[data-theme="dark"] .content p {
-  color: var(--text-secondary, #94a3b8);
+  border-top: 1px solid var(--border);
 }
 </style>

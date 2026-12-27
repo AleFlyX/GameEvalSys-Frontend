@@ -138,23 +138,33 @@ defineExpose({
   border-radius: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.3);
+  background: var(--btn-primary);
+  color: var(--on-accent);
+  box-shadow: var(--btn-shadow);
   transition: all 0.3s ease;
 }
 
-.login-btn:hover {
+.login-btn:hover:not(:disabled) {
+  background: var(--btn-primary);
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.36);
+  box-shadow: var(--btn-shadow-hover);
 }
 
 .login-btn:active {
   transform: scale(0.98);
 }
 
-/* 暗黑模式适配 */
-:root[data-theme='dark'] .login-btn {
-  background: linear-gradient(135deg, #0071e3 0%, #0a66d2 100%);
+.login-btn:focus-visible {
+  outline: 2px solid var(--link-primary);
+  outline-offset: 2px;
+}
+
+:deep(.el-form-item__error) {
+  color: var(--danger);
+}
+
+:deep(.el-input__inner::placeholder) {
+  color: var(--text-disabled);
 }
 
 :deep(.el-form-item) {
@@ -170,12 +180,12 @@ defineExpose({
 }
 
 :deep(.el-input__wrapper:hover) {
-  box-shadow: 0 0 0 1px var(--input-border);
+  box-shadow: inset 0 0 0 1px var(--input-border-hover);
 }
 
 :deep(.el-input__wrapper.is-focus) {
   background: var(--input-bg-focus);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 0 0 2px var(--input-border-focus);
 }
 
 :deep(.el-input__inner) {
@@ -186,12 +196,9 @@ defineExpose({
   color: var(--text-secondary);
 }
 
-:deep(.el-link--primary) {
-  color: #0071e3;
-  font-size: 13px;
-}
-
-:root[data-theme='dark'] :deep(.el-link--primary) {
-  color: #0a9eff;
+@media (max-width: 480px) {
+  :deep(.el-form-item) {
+    margin-bottom: 16px;
+  }
 }
 </style>

@@ -1,9 +1,9 @@
 <template>
-  <PagePanel class="monitor-page" :bg-card="false">
+  <PagePanel :bg-card="false">
     <template #header>
       <StatCard v-for="item in summaryCards" :key="item.label" class="metric-card" :label="item.label"
         :value="item.value" :sub="item.sub" label-placement="body" :icon="item.icon" :icon-color="item.iconColor"
-        :icon-bg="item.iconBg" :icon-size="42" :icon-radius="14" />
+        :icon-size="42" :icon-radius="14" />
     </template>
 
     <div class="monitor-toolbar-shell">
@@ -143,52 +143,16 @@ const {
 <style scoped>
 @import './styles/media.css';
 
-:global(:root) {
-  --monitor-bg: #edf2f7;
-  --monitor-bg-2: #f7fafc;
-  --monitor-card: rgba(255, 255, 255, 0.88);
-  --monitor-border: rgba(15, 23, 42, 0.08);
-  --monitor-text: #0f172a;
-  --monitor-sub: #64748b;
-}
-
-.monitor-page {
-  --panel-max-width: min(1360px, calc(100% - 40px));
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.8), transparent 28%),
-    radial-gradient(circle at 85% 18%, rgba(37, 99, 235, 0.08), transparent 22%),
-    linear-gradient(180deg, var(--monitor-bg) 0%, var(--monitor-bg-2) 100%);
-  color: var(--monitor-text);
-}
-
-.monitor-page :deep(.panel-header) {
-  gap: 14px;
-}
-
-.monitor-page :deep(.data-list) {
-  padding-top: 24px;
-}
-
 .monitor-toolbar-shell {
   display: grid;
   gap: 16px;
 }
 
 .metric-card {
-  background: var(--monitor-card);
-  border: 1px solid var(--monitor-border);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
-  backdrop-filter: blur(10px);
-  border-radius: 20px;
   --stat-card-padding: 20px;
   --stat-card-radius: 20px;
-  --stat-card-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
-  --stat-card-hover-shadow: 0 16px 36px rgba(15, 23, 42, 0.1);
   --stat-value-size: 30px;
   --stat-value-weight: 800;
-  --stat-value-color: #0f172a;
-  --stat-label-color: #475569;
-  --stat-sub-color: #64748b;
 }
 
 .content-grid {
@@ -210,8 +174,8 @@ const {
   align-items: center;
   padding: 14px 16px;
   border-radius: 16px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .health-item-left {
@@ -231,8 +195,8 @@ const {
   font-size: 13px;
   font-weight: 800;
   color: var(--item-color);
-  background: color-mix(in srgb, var(--item-color) 12%, white);
-  border: 1px solid color-mix(in srgb, var(--item-color) 18%, white);
+  background: color-mix(in srgb, var(--item-color) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--item-color) 18%, var(--surface));
   flex-shrink: 0;
 }
 
@@ -244,14 +208,14 @@ const {
 .health-desc {
   margin-top: 3px;
   font-size: 12px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .metric-row {
   padding: 14px 16px;
   border-radius: 16px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .metric-row-head {
@@ -270,13 +234,13 @@ const {
 .metric-note {
   margin-top: 3px;
   font-size: 12px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .metric-value {
   font-size: 14px;
   font-weight: 800;
-  color: #0f172a;
+  color: var(--text);
 }
 
 .sparkline {
@@ -314,13 +278,13 @@ const {
   justify-content: space-between;
   gap: 12px;
   padding-top: 6px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
 .load-value {
   font-weight: 700;
-  color: var(--monitor-text);
+  color: var(--text);
 }
 
 .jvm-grid {
@@ -332,8 +296,8 @@ const {
 .jvm-item {
   padding: 14px 16px;
   border-radius: 16px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .jvm-item-head {
@@ -346,18 +310,18 @@ const {
 
 .jvm-label {
   font-size: 12px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .jvm-value {
   font-size: 15px;
   font-weight: 800;
-  color: var(--monitor-text);
+  color: var(--text);
 }
 
 .jvm-desc {
   margin-bottom: 10px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -370,15 +334,15 @@ const {
 .summary-item {
   padding: 14px 16px;
   border-radius: 16px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .summary-label,
 .config-label {
   display: block;
   font-size: 12px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .summary-value,
@@ -387,7 +351,7 @@ const {
   margin-top: 5px;
   font-size: 14px;
   font-weight: 700;
-  color: var(--monitor-text);
+  color: var(--text);
   word-break: break-word;
 }
 
@@ -398,15 +362,15 @@ const {
   align-items: flex-start;
   padding: 12px 14px;
   border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .log-item {
   padding: 14px 16px;
   border-radius: 16px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .log-item-head {
@@ -418,13 +382,13 @@ const {
 
 .log-time {
   font-size: 12px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .log-content {
   margin-top: 8px;
   font-size: 13px;
-  color: #334155;
+  color: var(--text);
   line-height: 1.65;
 }
 </style>

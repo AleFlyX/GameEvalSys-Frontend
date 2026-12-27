@@ -36,6 +36,7 @@ describe('submission AI score state', () => {
   it('maps backend error codes to safe messages without exposing internals', () => {
     expect(aiScoreErrorMessage('AI_SOURCE_UNAVAILABLE')).toContain('无法读取上传文件');
     expect(aiScoreErrorMessage('AI_SOURCE_UNSUPPORTED')).toContain('不支持');
+    expect(aiScoreErrorMessage('AI_OUTPUT_TRUNCATED')).toContain('截断');
     expect(aiScoreErrorMessage('SOMETHING_INTERNAL')).toBe('AI 评分暂不可用，请使用人工评分。');
     expect(aiScoreStatusTag({ status: 'GENERATING' })).toEqual({ type: 'warning', label: '生成中' });
     expect(aiScoreStatusTag({ status: 'FAILED' })).toEqual({ type: 'danger', label: '生成失败' });

@@ -372,7 +372,7 @@ defineExpose({
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 12px;
 }

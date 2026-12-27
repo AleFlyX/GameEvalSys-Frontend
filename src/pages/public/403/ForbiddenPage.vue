@@ -1,6 +1,6 @@
 <template>
   <div class="not-found-page">
-    <el-icon size="80" color="#f56c6c">
+    <el-icon size="80" color="var(--danger)">
       <CircleCloseFilled />
     </el-icon>
     <h2 class="not-found-title">403 - 页面无权访问</h2>

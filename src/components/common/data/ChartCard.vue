@@ -38,7 +38,8 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
+import { useTheme } from '@/composables/useTheme';
 
 import { getElementIcon } from '@/utils/elementIcons';
 // 建议添加 props 来接收进度值，例如：
@@ -52,25 +53,7 @@ const props = defineProps({
 
 const resolvedIcon = computed(() => getElementIcon(props.icon))
 
-// const option = ref({
-//   xAxis: {
-//     data: ['A', 'B', 'C', 'D', 'E']
-//   },
-//   yAxis: {},
-//   series: [
-//     {
-//       data: [10, 22, 28, 23, 19],
-//       type: 'line',
-//       label: {
-//         show: true,
-//         position: 'bottom',
-//         textStyle: {
-//           fontSize: 20
-//         }
-//       }
-//     }
-//   ]
-// });
+const { effectiveTheme } = useTheme();
 const sparklineCanvas = ref(null);
 const drawSparkline = () => {
   const canvas = sparklineCanvas.value;
@@ -101,12 +84,12 @@ const drawSparkline = () => {
     ctx.lineTo(x, y);
   }
 
-  // 样式：抹茶绿渐变
+  const color = getComputedStyle(canvas).getPropertyValue('--success').trim();
   const gradient = ctx.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, 'rgba(136, 209, 138, 0.6)');
-  gradient.addColorStop(1, 'rgba(136, 209, 138, 0.1)');
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, 'transparent');
 
-  ctx.strokeStyle = '#88D18A';
+  ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -114,7 +97,9 @@ const drawSparkline = () => {
   ctx.lineTo(width, height);
   ctx.lineTo(0, height);
   ctx.fillStyle = gradient;
+  ctx.globalAlpha = 0.5;
   ctx.fill();
+  ctx.globalAlpha = 1;
 
   // 绘制数据点
   data.forEach((value, index) => {
@@ -123,22 +108,14 @@ const drawSparkline = () => {
 
     ctx.beginPath();
     ctx.arc(x, y, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#88D18A';
+    ctx.fillStyle = color;
     ctx.fill();
   });
 };
 
-// 生命周期
-onMounted(() => {
-  // 模拟加载动画（禅意呼吸效果）
-  setTimeout(() => {
-    // loading.value = false;
-    // 绘制趋势图
-    drawSparkline();
-    // 监听窗口大小变化，重新绘制图表
-    window.addEventListener('resize', drawSparkline);
-  }, 1500);
-});
+watch([sparklineCanvas, effectiveTheme], drawSparkline, { flush: 'post' });
+onMounted(() => window.addEventListener('resize', drawSparkline));
+onUnmounted(() => window.removeEventListener('resize', drawSparkline));
 </script>
 
 <style scoped>
@@ -148,27 +125,19 @@ onMounted(() => {
   position: relative;
   /* 为了 footer 的绝对定位 */
   padding: 1.5rem;
-  background-color: var(--card-bg, rgba(255, 255, 255, 0.8));
+  background-color: var(--card-bg);
   backdrop-filter: blur(10px);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 6px 16px rgba(45, 49, 66, 0.08);
+  box-shadow: var(--shadow-sm);
   transition: all 0.4s ease;
   cursor: pointer;
 }
 
-html[data-theme="dark"] .card {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-}
-
 .card:hover {
   transform: translateY(-5px) scale(1.02);
-  box-shadow: 0 10px 24px rgba(45, 49, 66, 0.12);
+  box-shadow: var(--shadow-md);
   filter: brightness(1.02);
-}
-
-html[data-theme="dark"] .card:hover {
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
 }
 
 .card-header {
@@ -177,18 +146,18 @@ html[data-theme="dark"] .card:hover {
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 0.8rem;
-  border-bottom: 1px solid var(--border, rgba(45, 49, 66, 0.1));
+  border-bottom: 1px solid var(--border);
 }
 
 .card-title {
   font-size: 1.1rem;
   font-weight: 500;
-  color: var(--text-primary, #2D3142);
+  color: var(--text);
 }
 
 .card-icon {
   font-size: 1.4rem;
-  color: #88D18A;
+  color: var(--success);
 }
 
 .card-body {
@@ -202,7 +171,7 @@ html[data-theme="dark"] .card:hover {
   left: 1.5rem;
   right: 1.5rem;
   font-size: 0.8rem;
-  color: var(--text-disabled, #9FA8A3);
+  color: var(--text-disabled);
   opacity: 0.8;
   text-align: right;
 }
@@ -221,7 +190,7 @@ html[data-theme="dark"] .card:hover {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: conic-gradient(#88D18A var(--progress), var(--bg-secondary, rgba(45, 49, 66, 0.1)) 0);
+  background: conic-gradient(var(--success) var(--progress), var(--bg-secondary) 0);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -234,7 +203,7 @@ html[data-theme="dark"] .card:hover {
   width: 85%;
   height: 85%;
   border-radius: 50%;
-  background-color: var(--card-bg, rgba(255, 255, 255, 0.9));
+  background-color: var(--card-bg);
 }
 
 .ring-text {
@@ -246,7 +215,7 @@ html[data-theme="dark"] .card:hover {
   z-index: 2;
   font-size: 2rem;
   font-weight: 500;
-  color: var(--text-primary, #2D3142);
+  color: var(--text);
   /* 防止数字之间有不必要的空格 */
   white-space: nowrap;
 }
@@ -256,11 +225,11 @@ html[data-theme="dark"] .card:hover {
   margin-top: 1.5rem;
   /* 稍微增加间距 */
   font-size: 0.9rem;
-  color: var(--text-secondary, #6B7280);
+  color: var(--text-secondary);
 }
 
 :deep(.positive) {
-  color: #88D18A;
+  color: var(--success);
   font-weight: 500;
 }
 </style>

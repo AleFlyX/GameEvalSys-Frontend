@@ -3,6 +3,15 @@ const DEFAULT_PPT_FILE_TYPES = ['ppt', 'pptx', 'pdf'];
 const DEFAULT_PROJECT_FILE_MAX_SIZE = 500 * 1024 * 1024;
 const DEFAULT_PPT_FILE_MAX_SIZE = 100 * 1024 * 1024;
 
+export const SUBMISSION_PPT_MODE_LABELS = {
+  REQUIRED: '必交',
+  OPTIONAL: '选交',
+  DISABLED: '不收取',
+};
+
+const normalizePptMode = (value) =>
+  value === 'OPTIONAL' || value === 'DISABLED' ? value : 'REQUIRED';
+
 const pickFirstDefined = (source, keys, fallback = undefined) => {
   if (!source || typeof source !== 'object') {
     return fallback;
@@ -39,10 +48,6 @@ export const normalizeFileTypeList = (value, fallback = []) => {
   return [...fallback];
 };
 
-export const serializeFileTypeList = (value, fallback = []) => {
-  return normalizeFileTypeList(value, fallback).join(',');
-};
-
 export const normalizeProjectSubmissionConfig = (source = {}) => ({
   allowSubmission: Boolean(pickFirstDefined(source, ['allowSubmission', 'allow_submission'], false)),
   submissionStartDate: pickFirstDefined(source, ['submissionStartDate', 'submission_start_date'], null),
@@ -51,6 +56,7 @@ export const normalizeProjectSubmissionConfig = (source = {}) => ({
     pickFirstDefined(source, ['submissionFileTypes', 'submission_file_types']),
     DEFAULT_PROJECT_FILE_TYPES
   ),
+  submissionPptMode: normalizePptMode(pickFirstDefined(source, ['submissionPptMode', 'submission_ppt_mode'])),
   submissionPptTypes: normalizeFileTypeList(
     pickFirstDefined(source, ['submissionPptTypes', 'submission_ppt_types']),
     DEFAULT_PPT_FILE_TYPES
@@ -68,18 +74,21 @@ export const normalizeProjectSubmissionConfig = (source = {}) => ({
   enableResubmit: Boolean(pickFirstDefined(source, ['enableResubmit', 'enable_resubmit'], true)),
 });
 
-export const buildSubmissionConfigPayload = (source = {}) => ({
-  allowSubmission: Boolean(source.allowSubmission),
-  submissionStartDate: source.submissionStartDate || null,
-  submissionEndDate: source.submissionEndDate || null,
-  submissionFileTypes: serializeFileTypeList(source.submissionFileTypes, DEFAULT_PROJECT_FILE_TYPES),
-  submissionPptTypes: serializeFileTypeList(source.submissionPptTypes, DEFAULT_PPT_FILE_TYPES),
-  submissionMaxSize: toNumber(source.submissionMaxSize, DEFAULT_PROJECT_FILE_MAX_SIZE),
-  submissionPptMaxSize: toNumber(source.submissionPptMaxSize, DEFAULT_PPT_FILE_MAX_SIZE),
-  submissionRequired: Boolean(source.submissionRequired),
-  enableAiScoring: Boolean(source.enableAiScoring),
-  enableResubmit: Boolean(source.enableResubmit),
-});
+export const buildSubmissionConfigPayload = (source = {}) => {
+  const config = normalizeProjectSubmissionConfig(source);
+  if (config.submissionPptMode === 'DISABLED') {
+    if (!config.submissionPptTypes.length) config.submissionPptTypes = DEFAULT_PPT_FILE_TYPES;
+    if (config.submissionPptMaxSize <= 0) config.submissionPptMaxSize = DEFAULT_PPT_FILE_MAX_SIZE;
+  }
+
+  return {
+    ...config,
+    submissionStartDate: config.submissionStartDate || null,
+    submissionEndDate: config.submissionEndDate || null,
+    submissionFileTypes: config.submissionFileTypes.join(','),
+    submissionPptTypes: config.submissionPptTypes.join(','),
+  };
+};
 
 export {
   DEFAULT_PROJECT_FILE_TYPES,

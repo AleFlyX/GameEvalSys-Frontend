@@ -75,14 +75,14 @@ const handleClick = (e) => {
 
 /* 默认类型（无 type 时） */
 .btn--default {
-  background-color: #f5f7fa;
-  color: #606266;
-  border-color: #e4e7ed;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  border-color: var(--border);
 }
 
 .btn--default:hover:not(:disabled) {
-  background-color: #ecf5ff;
-  border-color: #c0c4cc;
+  background-color: var(--primary-light);
+  border-color: var(--input-border-hover);
 }
 
 .btn--default:active:not(:disabled) {
@@ -91,13 +91,13 @@ const handleClick = (e) => {
 
 /* 主要按钮 */
 .btn--primary {
-  background-color: var(--primary-havy, #409eff);
-  color: #ffffff;
+  background: var(--btn-primary);
+  color: var(--on-accent);
 }
 
 /* 不被禁用的按钮才可以产生悬停效果  :not是伪类悬停选择器 */
 .btn--primary:hover:not(:disabled) {
-  background-color: var(--primary-hover, #66b1ff);
+  filter: brightness(1.05);
 }
 
 .btn--primary:active:not(:disabled) {
@@ -106,12 +106,12 @@ const handleClick = (e) => {
 
 /* 危险按钮 */
 .btn--danger {
-  background-color: var(--danger, #f56c6c);
-  color: #ffffff;
+  background-color: var(--danger-solid);
+  color: var(--on-accent);
 }
 
 .btn--danger:hover:not(:disabled) {
-  background-color: var(--danger-hover, #f78989);
+  filter: brightness(1.05);
 }
 
 .btn--danger:active:not(:disabled) {
@@ -120,20 +120,20 @@ const handleClick = (e) => {
 
 /* pro 风格按钮（拟态/新拟物风格） */
 .btn--pro {
-  background-image: linear-gradient(154deg, #f4f6f8, #b6b9ba);
-  box-shadow: 8px 8px 16px #b6b9ba, -8px -8px 16px #fafafd;
+  background-image: linear-gradient(154deg, var(--surface), var(--border));
+  box-shadow: var(--shadow-sm);
   border: none;
-  color: #2c3e50;
+  color: var(--text);
 }
 
 .btn--pro:hover:not(:disabled) {
-  background-image: linear-gradient(154deg, #eef2f5, #a5a9ac);
-  box-shadow: 6px 6px 12px #b6b9ba, -6px -6px 12px #fafafd;
+  background-image: linear-gradient(154deg, var(--bg-secondary), var(--border));
+  box-shadow: var(--shadow-md);
 }
 
 .btn--pro:active:not(:disabled) {
   transform: scale(0.97);
-  box-shadow: 4px 4px 8px #b6b9ba, -4px -4px 8px #fafafd;
+  box-shadow: var(--shadow-sm);
 }
 
 /* ---------- 禁用 & 加载状态 ---------- */

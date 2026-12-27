@@ -45,8 +45,8 @@ const resolveIcon = (iconName) => getElementIcon(iconName);
   border-radius: 10px;
   padding: 12px 10px;
   cursor: pointer;
-  background: #f6f9fc;
-  color: #45576f;
+  background: var(--bg-secondary);
+  color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -56,7 +56,7 @@ const resolveIcon = (iconName) => getElementIcon(iconName);
 
 .shortcut-item:hover {
   transform: translateY(-2px);
-  background: #ebf3ff;
+  background: var(--bg-hover);
 }
 
 .shortcut-icon {

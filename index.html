@@ -2,6 +2,18 @@
 <html lang="">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // 模块加载期间，浏览器默认跟随系统。仅在有明确偏好时提前应用画布颜色。
+      try {
+        const savedTheme = localStorage.getItem("login_theme");
+        if (savedTheme === "dark" || savedTheme === "light") {
+          document.documentElement.dataset.theme = savedTheme;
+        }
+      } catch {
+        // 存储不可用时保留系统配色。
+      }
+    </script>
     <link rel="icon" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>项目评分</title>

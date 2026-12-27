@@ -441,6 +441,9 @@ service.interceptors.request.use(
     config._authToken = token;
     config._authSid = readSid();
     config._sessionEpoch = getSessionEpoch();
+    if (config.isSessionCurrent && !config.isSessionCurrent(token)) {
+      throw createSessionSupersededError();
+    }
     // 2. 自动添加Authorization请求头
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -496,6 +499,7 @@ service.interceptors.response.use(
     }
   },
   async (error) => {
+    if (isSessionSupersededError(error)) return Promise.reject(error);
     // 3. HTTP状态码错误处理
     if (error?.config?.handleErrorLocally && axios.isCancel(error)) return Promise.reject(error);
     const requestId = resolveRequestId(error);

@@ -8,12 +8,12 @@ import {
   createReviewRequests,
   hasCurrentReviewBasis,
   revalidatedReview,
+  reviewErrorText,
   reviewGroups,
 } from "./submissionReviewState";
 
 const recheckInterval = 5000;
 const basisChanged = "已提交评分发生变化。请重新查询样本范围。";
-const reviewConflict = "当前复核请求无法继续。请重新查询样本范围。";
 const unavailable = "复核暂不可用。";
 const capabilityDisabled = new Error(unavailable);
 const statusOf = (error) => Number(error?.response?.status ?? error?.code);
@@ -125,7 +125,7 @@ export function useSubmissionReview(projectId, canManage) {
       message.value = unavailable;
       return;
     }
-    message.value = status === 409 ? reviewConflict : fallback;
+    message.value = reviewErrorText(error, fallback);
   }
 
   async function refreshBasis() {

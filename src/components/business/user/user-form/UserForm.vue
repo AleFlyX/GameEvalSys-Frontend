@@ -49,7 +49,7 @@
 
     <el-form-item label="账户状态" v-if="editMode">
       <el-switch v-model="formData.isEnabled" size="large" :disabled="isReadOnly"
-        style="--el-switch-on-color: #13ce66; --el-switch-off-color: #ff4949" inline-prompt active-text="启用"
+        style="--el-switch-on-color: var(--success-solid); --el-switch-off-color: var(--danger-solid)" inline-prompt active-text="启用"
         inactive-text="停用" />
     </el-form-item>
   </BaseForm>
@@ -276,11 +276,11 @@ const handleChangedData = (newVal) => {
   padding: 15px 5px;
   /* border: 1px solid; */
   border-radius: 15px;
-  box-shadow: 0 0 5px var(--gray-box-shadow);
+  box-shadow: var(--shadow-sm);
   transition: ease-in-out 0.2s;
 }
 
 .pwd-zoon:hover {
-  box-shadow: 0 0 15px var(--primary-box-shadow);
+  box-shadow: 0 0 0 2px var(--input-border-focus);
 }
 </style>

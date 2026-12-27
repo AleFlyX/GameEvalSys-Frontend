@@ -83,7 +83,7 @@ const handleClick = () => {
   min-height: 40px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--text, #253041);
+  color: var(--text);
   border-radius: 12px;
   margin: 2px 4px;
   padding: 0 12px;
@@ -97,15 +97,15 @@ const handleClick = () => {
 }
 
 .menu-item:hover {
-  background-color: rgba(15, 23, 42, 0.06);
-  border-color: rgba(15, 23, 42, 0.06);
+  background-color: var(--bg-hover);
+  border-color: var(--bg-hover);
 }
 
 .menu-item.active {
-  background: linear-gradient(135deg, #0a84ff, #0a69d7);
-  color: #fff;
-  border-color: rgba(10, 132, 255, 0.4);
-  box-shadow: 0 10px 18px rgba(10, 132, 255, 0.3);
+  background: var(--btn-primary);
+  color: var(--on-accent);
+  border-color: transparent;
+  box-shadow: var(--btn-shadow);
 }
 
 .label-context {
@@ -134,11 +134,11 @@ const handleClick = () => {
   margin-left: 20px;
   font-size: 13px;
   font-weight: 450;
-  color: var(--text-secondary, #4b5565);
+  color: var(--text-secondary);
 }
 
 .menu-item.sub-item.active {
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .menu-item.collapsed {

@@ -141,7 +141,7 @@ watch(
   min-height: 40px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #253041);
+  color: var(--text);
   border-radius: 12px;
   margin: 2px 4px;
   padding: 0 12px;
@@ -155,15 +155,15 @@ watch(
 }
 
 .fold-menu-header:hover {
-  background-color: rgba(15, 23, 42, 0.06);
-  border-color: rgba(15, 23, 42, 0.06);
+  background-color: var(--bg-hover);
+  border-color: var(--bg-hover);
 }
 
 .fold-menu-header.active {
-  background: linear-gradient(135deg, #0a84ff, #0a69d7);
-  border-color: rgba(10, 132, 255, 0.4);
-  box-shadow: 0 10px 18px rgba(10, 132, 255, 0.3);
-  color: #fff;
+  background: var(--btn-primary);
+  border-color: transparent;
+  box-shadow: var(--btn-shadow);
+  color: var(--on-accent);
 }
 
 .arrow {
@@ -184,7 +184,7 @@ watch(
   list-style: none;
   margin: 2px 0 4px;
   padding: 2px 0;
-  border-left: 1px solid rgba(148, 163, 184, 0.26);
+  border-left: 1px solid var(--border);
   background-color: transparent;
   overflow: hidden;
   /* 不直接过渡 height（性能/布局抖动），改为过渡 max-height + opacity + transform，使展开推开下方元素更平滑 */

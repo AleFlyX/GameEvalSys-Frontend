@@ -3,6 +3,7 @@ import multer from "multer";
 import { unlink } from "node:fs/promises";
 import { config } from "../config/index.js";
 import {
+  deleteChunks,
   getChunkStats,
   listUploadedChunks,
   mergeChunks,
@@ -17,7 +18,7 @@ import {
   validateMagicNumber,
   validateSize,
 } from "../services/file-validator.js";
-import { hasUsableFileReceipt, issueFileReceipt } from "../services/file-receipt.js";
+import { hasUsableFileReceipt, issueFileReceipt, requireReceiptSigner } from "../services/file-receipt.js";
 import {
   createOrGetManifest,
   deleteManifest,
@@ -347,7 +348,8 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
     chunkSize: file.size,
     totalChunks: 1,
   });
-  const stored = await saveDirectFile({ originalFileName, buffer: file.buffer });
+  requireReceiptSigner(manifest);
+  const stored = await saveDirectFile({ originalFileName, buffer: file.buffer, fileHash });
   const fileId = stored.fileName.replace(/\.[^.]+$/, "");
   const fileResponse = {
     fileId,
@@ -369,12 +371,15 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
     });
   } catch (error) {
     await deleteManifest(manifest.uploadId);
-    await unlink(stored.absolutePath);
+    if (stored.absolutePath) await unlink(stored.absolutePath);
     throw error;
   }
 
   res.status(200).json(response);
 });
+
+// 与本机分片会话同生命周期。只串行同一 uploadId 的合并，其他上传互不阻塞。
+const pendingMerges = new Map();
 
 /**
  * /merge 接口处理分块合并，接收一个文件标识和总分块数，验证所有分块都已上传后进行合并并返回文件元数据
@@ -390,18 +395,30 @@ uploadRouter.post("/direct", directUpload.single("file"), async (req, res) => {
 uploadRouter.post("/merge", async (req, res) => {
   const uploadId = requireUploadId(req.body.uploadId);
   const owner = getUploadOwner(req);
+  const previous = pendingMerges.get(uploadId) ?? Promise.resolve();
+  // 前一个请求不论成功或失败，后一个都要重新检查归属、元数据和最新会话状态。
+  const merge = () => mergeSession(uploadId, owner, req.body);
+  const pending = previous.then(merge, merge);
+  pendingMerges.set(uploadId, pending);
+  try {
+    res.status(200).json(await pending);
+  } finally {
+    if (pendingMerges.get(uploadId) === pending) pendingMerges.delete(uploadId);
+  }
+});
+
+async function mergeSession(uploadId, owner, body) {
   const manifest = await getManifestForOwner(uploadId, owner.ownerKey);
   requireManifestMetadata(manifest, {
-    fileHash: req.body.fileHash,
-    projectId: req.body.projectId,
-    totalChunks: req.body.totalChunks,
-    fileType: req.body.fileType,
-    fileName: req.body.fileName,
+    fileHash: body.fileHash,
+    projectId: body.projectId,
+    totalChunks: body.totalChunks,
+    fileType: body.fileType,
+    fileName: body.fileName,
   });
 
   if (manifest.state === "merged" && manifest.mergedFile) {
-    res.status(200).json(manifest.mergedFile);
-    return;
+    return manifest.mergedFile;
   }
 
   if (!["created", "uploading"].includes(manifest.state)) {
@@ -410,6 +427,8 @@ uploadRouter.post("/merge", async (req, res) => {
     ]);
   }
 
+  requireReceiptSigner(manifest);
+  validateSize(manifest.fileSize, config.maxFileSize, "file");
   const stored = await mergeChunks({
     uploadId,
     fileHash: manifest.fileHash,
@@ -417,8 +436,6 @@ uploadRouter.post("/merge", async (req, res) => {
     originalFileName: manifest.fileName,
     totalChunks: manifest.totalChunks,
   });
-
-  validateSize(stored.size, config.maxFileSize, "file");
 
   const fileId = stored.fileName.replace(/\.[^.]+$/, "");
   const fileResponse = {
@@ -438,9 +455,9 @@ uploadRouter.post("/merge", async (req, res) => {
     state: "merged",
     mergedFile: response,
   });
-
-  res.status(200).json(response);
-});
+  await deleteChunks(uploadId, manifest.totalChunks);
+  return response;
+}
 
 uploadRouter.post("/receipt", async (req, res) => {
   const uploadId = requireUploadId(req.body.uploadId);

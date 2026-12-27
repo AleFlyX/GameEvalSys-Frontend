@@ -243,22 +243,14 @@ const toggleSidebar = () => {
 </style>
 
 <style>
-.sidebar-menu-tooltip.el-tooltip__popper {
-  border: 1px solid rgba(148, 163, 184, 0.28);
+.el-popper.sidebar-menu-tooltip {
   border-radius: 11px;
-  background: rgba(15, 23, 42, 0.9);
-  color: #f8fafc;
-  box-shadow: 0 16px 36px rgba(2, 6, 23, 0.24);
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(8px) saturate(135%);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.2px;
   line-height: 1.2;
   padding: 8px 10px;
-}
-
-.sidebar-menu-tooltip.el-tooltip__popper .el-popper__arrow::before {
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.28);
 }
 </style>

@@ -101,22 +101,22 @@
 <style scoped>
 .oj-page {
   padding: 20px;
-  background: #f7f8fa;
+  background: var(--bg-primary);
 }
 
 .container {
   max-width: 900px;
   margin: 0 auto;
-  background: white;
+  background: var(--surface);
   padding: 30px;
   border-radius: 12px;
-  box-shadow: 0 2px 10px #00000008;
+  box-shadow: var(--shadow-sm);
 }
 
 .title {
   text-align: center;
   margin-bottom: 30px;
-  color: #2d8cf0;
+  color: var(--link-primary);
 }
 
 .section {
@@ -124,10 +124,10 @@
 }
 
 .section h2 {
-  color: #333;
+  color: var(--text);
   margin-bottom: 16px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border);
 }
 
 .faq-item {
@@ -136,13 +136,13 @@
 
 .q {
   font-weight: bold;
-  color: #2d8cf0;
+  color: var(--link-primary);
   margin-bottom: 6px;
 }
 
 .a {
   line-height: 1.7;
-  color: #333;
+  color: var(--text);
 }
 
 p {
@@ -153,7 +153,7 @@ p {
 .last {
   text-align: center;
   font-size: 18px;
-  color: #ff5c33;
+  color: var(--danger);
   font-weight: bold;
 }
 </style>

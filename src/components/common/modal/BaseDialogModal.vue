@@ -53,7 +53,7 @@ defineEmits(['update:visible']);
   font-size: 22px;
   line-height: 1.35;
   font-weight: 700;
-  color: var(--text-primary, #1f2a44);
+  color: var(--text);
 }
 
 .dialog-body {
@@ -71,15 +71,7 @@ defineEmits(['update:visible']);
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  border-top: 1px solid var(--border, rgba(230, 236, 244, 0.88));
-}
-
-:deep(.dark-modal) .dialog-title {
-  color: #f7f9fc;
-}
-
-:deep(.dark-modal) .operation {
-  border-top-color: rgba(86, 98, 120, 0.4);
+  border-top: 1px solid var(--border);
 }
 
 @media (max-width: 768px) {

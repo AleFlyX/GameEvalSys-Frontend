@@ -1,3 +1,4 @@
+import "../scripts/local-test-storage.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createApp } from "../src/app.js";

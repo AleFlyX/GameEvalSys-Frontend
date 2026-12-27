@@ -4,6 +4,7 @@ import "@/assets/main.css";
 import "element-plus/es/components/loading/style/css";
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/message-box/style/css";
+import { initTheme } from "@/composables/useTheme.js";
 import pinia from "./stores/index.js";
 import App from "./App.vue";
 import router from "./router";
@@ -17,6 +18,7 @@ const app = createApp(App);
 
 app.directive("dev", devDirective); //开发环境调试指令
 app.use(pinia); //store
+app.onUnmount(initTheme(pinia));
 app.use(router);
 
 export const useRequest = () => service; //封装的axios

@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { fileURLToPath, URL } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 
-const vueComponents = vue({ include: /\/scoring-std\/components\/.*\.vue$/ });
+const vueComponents = vue();
 const transformVue = vueComponents.transform.handler;
 // Component tests mount client render functions in a Node custom renderer.
 vueComponents.transform.handler = function (code, id, options) {

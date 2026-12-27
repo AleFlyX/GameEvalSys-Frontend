@@ -1,7 +1,7 @@
 <template>
   <PagePanel>
     <template #header>
-      <StatCard label="总项目组数" :value="overViewCardsMap.totalGroups" icon="User" iconColor="var(--primary-havy)"
+      <StatCard label="总项目组数" :value="overViewCardsMap.totalGroups" icon="User" iconColor="var(--link-primary)"
         iconBg="var(--primary-light)" style="margin-right: 16px; display: inline-block; min-width: 180px;" />
       <StatCard label="活跃小组" :value="overViewCardsMap.activeGroups" icon="UserFilled" iconColor="var(--success)"
         iconBg="var(--success-light)" style="margin-right: 16px; display: inline-block; min-width: 180px;" />

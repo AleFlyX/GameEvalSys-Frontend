@@ -1,5 +1,5 @@
 <template>
-  <BaseCard v-for="group in groups" :key="group.id" :card-style="GROUP_CARD_STYLES_MAP[group.scoreStatus] || BASIC_CARD"
+  <BaseCard v-for="group in groups" :key="group.id" class="group-card" :class="`status-${group.scoreStatus}`"
     :body-style="BODY_STYLE" interactive shadow="hover">
     <div class="group-card-main">
       <div class="group-card-basic">
@@ -37,22 +37,6 @@ defineProps({
 });
 const emit = defineEmits(['score', 'view-score']);
 
-const BASIC_CARD = {
-  'border-radius': '24px',
-  'border': '1px solid #e6edf7',
-  'padding': '22px 24px',
-}
-const GROUP_CARD_STYLES_MAP = {
-  'not_scored': {
-    ...BASIC_CARD,
-    'border-color': 'rgba(47, 107, 255, 0.24)',
-  },
-  'scored': {
-    ...BASIC_CARD,
-    'border-color': 'rgba(34, 197, 94, 0.2)',
-  }
-}
-
 const BODY_STYLE = {
   'display': 'flex',
   'flex-direction': 'row',
@@ -71,6 +55,20 @@ const handleViewScore = (group) => {
 };
 </script>
 <style scoped>
+.group-card {
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 22px 24px;
+}
+
+.group-card.status-not_scored {
+  border-color: color-mix(in srgb, var(--el-color-primary) 24%, var(--surface));
+}
+
+.group-card.status-scored {
+  border-color: color-mix(in srgb, var(--success) 24%, var(--surface));
+}
+
 .group-card-main {
   display: flex;
   flex: 1;

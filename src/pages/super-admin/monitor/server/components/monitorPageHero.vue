@@ -74,9 +74,9 @@ const handleRefresh = debounce(() => {
 @import '../styles/media.css';
 
 .hero-card {
-  background: var(--monitor-card);
-  border: 1px solid var(--monitor-border);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: blur(10px);
 }
 
@@ -100,7 +100,7 @@ const handleRefresh = debounce(() => {
 .eyebrow {
   margin: 0 0 8px;
   font-size: 13px;
-  color: #2563eb;
+  color: var(--link-primary);
   letter-spacing: 0.22em;
   text-transform: uppercase;
 }
@@ -108,7 +108,7 @@ const handleRefresh = debounce(() => {
 .hero-desc {
   margin: 12px 0 0;
   max-width: 760px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
   line-height: 1.7;
   font-size: 14px;
 }
@@ -119,7 +119,7 @@ const handleRefresh = debounce(() => {
   align-items: center;
   gap: 10px;
   margin-top: 16px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -135,7 +135,7 @@ const handleRefresh = debounce(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -144,8 +144,9 @@ const handleRefresh = debounce(() => {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #94a3b8;
-  box-shadow: 0 0 0 6px rgba(148, 163, 184, 0.12);
+  color: var(--text-disabled);
+  background: currentColor;
+  box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .state-dot--small {
@@ -155,17 +156,14 @@ const handleRefresh = debounce(() => {
 }
 
 .state-dot.is-success {
-  background: #22c55e;
-  box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.12);
+  color: var(--success);
 }
 
 .state-dot.is-warning {
-  background: #f59e0b;
-  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.12);
+  color: var(--warning);
 }
 
 .state-dot.is-danger {
-  background: #ef4444;
-  box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.12);
+  color: var(--danger);
 }
 </style>

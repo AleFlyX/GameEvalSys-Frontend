@@ -5,7 +5,7 @@
     </div>
 
     <BaseCard v-else v-for="(row, index) in list" :key="row.id || `${row.username}-${index}`"
-      :variant="isDarkMode ? 'default' : 'soft'">
+      variant="soft">
 
       <div class="online-row">
         <div class="identity-col">
@@ -64,9 +64,7 @@
 <script setup>
 import { getElementIcon } from '@/utils/elementIcons';
 import { formatTime } from '@/utils/format';
-import { useTheme } from '@/composables/useTheme';
 import { useClipboard } from '@/composables/useClipboard';
-const { isDarkMode } = useTheme();
 const { copy } = useClipboard();
 defineOptions({
   name: 'OnlineUserList',
@@ -180,8 +178,7 @@ function getStatusLabel(row) {
   flex-direction: column;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid #e6ebf2;
-  /* background: #ffffff; */
+  border: 1px solid var(--border);
 }
 
 .online-list.is-empty {
@@ -193,7 +190,7 @@ function getStatusLabel(row) {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #667085;
+  color: var(--text-secondary);
 }
 
 .online-row {
@@ -229,18 +226,18 @@ function getStatusLabel(row) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: #f2f4f7;
+  background: var(--bg-secondary);
   color: var(--text-secondary);
   font-size: 22px;
 }
 
 .user-avatar.is-enabled {
-  background: rgba(34, 197, 94, 0.14);
+  background: var(--success-light);
 }
 
 .user-avatar.is-disabled,
 .user-avatar.is-offline {
-  background: rgba(245, 158, 11, 0.14);
+  background: var(--warning-light);
 }
 
 .identity-copy {
@@ -255,13 +252,13 @@ function getStatusLabel(row) {
 }
 
 .user-name {
-  color: #101828;
+  color: var(--text);
   font-size: 18px;
   font-weight: 800;
 }
 
 .user-email {
-  color: #667085;
+  color: var(--text-secondary);
   font-size: 14px;
   margin-bottom: 6px;
 }
@@ -297,7 +294,7 @@ function getStatusLabel(row) {
 
 .ip-copy-btn:hover .ip-text,
 .ip-copy-btn:focus-visible .ip-text {
-  color: #2563eb;
+  color: var(--link-primary);
 }
 
 .ip-copy-btn:hover .ip-copy-hint,
@@ -307,7 +304,7 @@ function getStatusLabel(row) {
 }
 
 .ip-copy-btn:focus-visible {
-  outline: 2px solid rgba(37, 99, 235, 0.22);
+  outline: 2px solid var(--link-primary);
   outline-offset: 4px;
   border-radius: 8px;
 }
@@ -322,7 +319,7 @@ function getStatusLabel(row) {
 
 .ip-copy-hint {
   flex: none;
-  color: #2563eb;
+  color: var(--link-primary);
   font-size: 12px;
   font-weight: 700;
   opacity: 0.72;
@@ -362,7 +359,7 @@ function getStatusLabel(row) {
 }
 
 .row-action-btn:hover {
-  background: #f2f4f7;
+  background: var(--bg-hover);
 }
 
 .row-action-btn :deep(.el-icon) {
