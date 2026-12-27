@@ -48,10 +48,6 @@ export const normalizeFileTypeList = (value, fallback = []) => {
   return [...fallback];
 };
 
-export const serializeFileTypeList = (value, fallback = []) => {
-  return normalizeFileTypeList(value, fallback).join(',');
-};
-
 export const normalizeProjectSubmissionConfig = (source = {}) => ({
   allowSubmission: Boolean(pickFirstDefined(source, ['allowSubmission', 'allow_submission'], false)),
   submissionStartDate: pickFirstDefined(source, ['submissionStartDate', 'submission_start_date'], null),
