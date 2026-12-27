@@ -7,21 +7,19 @@
       <el-descriptions-item label="状态">
         <el-tag :type="statusTagType(record.status)">{{ statusLabel(record.status) }}</el-tag>
       </el-descriptions-item>
-      <el-descriptions-item label="项目文件">{{ record.fileOriginalName || record.filePath || '-' }}</el-descriptions-item>
-      <el-descriptions-item v-if="record.pptOriginalName || record.pptPath" label="答辩材料">
-        {{ record.pptOriginalName || record.pptPath }}
-      </el-descriptions-item>
       <el-descriptions-item label="最终分">{{ scoreLabel }}</el-descriptions-item>
       <el-descriptions-item label="教师评语">{{ record.reviewComment || '-' }}</el-descriptions-item>
-      <el-descriptions-item label="项目描述">{{ record.description || '-' }}</el-descriptions-item>
+
     </el-descriptions>
 
+    <SubmissionPreview v-if="record" :record="record" class="attachments" />
     <el-empty v-else description="请选择提交记录" />
   </el-drawer>
 </template>
 
 <script setup>
 import { computed } from 'vue';
+import SubmissionPreview from '@/pages/scoring/submission/components/SubmissionPreview.vue';
 
 const visible = defineModel('visible', { type: Boolean, default: false });
 
@@ -40,3 +38,7 @@ const scoreLabel = computed(() => {
   return props.record.totalScore ? `${props.record.finalScore} / ${props.record.totalScore}` : props.record.finalScore;
 });
 </script>
+
+<style scoped>
+.attachments { margin-top: 24px; }
+</style>
