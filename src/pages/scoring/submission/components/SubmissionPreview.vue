@@ -4,7 +4,7 @@
     <p v-if="record.description">{{ record.description }}</p>
     <div v-for="file in files" :key="file.type" class="file">
       <div class="filename">
-        <small>{{ file.label }}<span v-if="file.size">　{{ formatSize(file.size) }}</span></small>
+        <small>{{ file.label }}<span v-if="file.size">&ensp;{{ formatSize(file.size) }}</span></small>
         <strong>{{ file.name || '未上传' }}</strong>
       </div>
       <el-button v-if="file.name" :icon="Download" :loading="busy === file.type" :disabled="!!busy"

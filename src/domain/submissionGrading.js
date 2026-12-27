@@ -33,3 +33,13 @@ export function gradePayload(form) {
     })),
   };
 }
+
+export const gradingStatuses = [
+  { key: 'pending', label: '待评分', type: 'warning' },
+  { key: 'scoring', label: '评分中', type: 'primary' },
+  { key: 'scored', label: '已评分', type: 'success' },
+  { key: 'returned', label: '已打回', type: 'danger' },
+];
+
+export const gradingStatus = (value) =>
+  gradingStatuses.find(status => status.key === value) || { label: '未知', type: 'info' };
