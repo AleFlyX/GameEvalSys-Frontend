@@ -77,7 +77,7 @@ const toBarHeight = (count) => {
   max-width: 36px;
   height: 130px;
   border-radius: 12px;
-  background: linear-gradient(180deg, #f2f7fe, #e8f1fc);
+  background: var(--bg-secondary);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -87,18 +87,24 @@ const toBarHeight = (count) => {
 .trend-bar {
   width: calc(100% - 8px);
   border-radius: 8px;
-  background: linear-gradient(180deg, #6ab2ff 0%, #409eff 100%);
+  background: linear-gradient(180deg, var(--el-color-primary-light-3), var(--el-color-primary));
   transition: height 0.35s ease;
 }
 
 .trend-date {
   font-size: 12px;
-  color: #7d8da2;
+  color: var(--text-secondary);
 }
 
 .trend-count {
   font-size: 12px;
-  color: #1f2f46;
+  color: var(--text);
   font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .trend-chart {
+    gap: 6px;
+  }
 }
 </style>

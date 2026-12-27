@@ -146,20 +146,20 @@ onUnmounted(() => {
 .agent-disabled {
   max-width: 360px;
   padding: 12px 16px;
-  background: #fff;
+  background: var(--surface);
   border-radius: 12px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
   font-size: 13px;
 }
 
 .agent-disabled .hint {
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .btn {
   padding: 10px 16px;
-  background: #1677ff;
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -167,15 +167,15 @@ onUnmounted(() => {
 
 .agent-panel {
   width: 360px;
-  background: white;
+  background: var(--surface);
   padding: 16px;
   border-radius: 12px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 .agent-error {
   margin: 8px 0;
-  color: #d03050;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -183,15 +183,15 @@ textarea {
   width: 100%;
   margin-bottom: 10px;
   padding: 8px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 .run-btn {
   width: 100%;
   padding: 8px;
-  background: #1677ff;
-  color: white;
+  background: var(--btn-primary);
+  color: var(--on-accent);
   border: none;
   border-radius: 6px;
 }

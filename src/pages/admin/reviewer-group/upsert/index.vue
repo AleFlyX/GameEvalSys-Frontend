@@ -158,11 +158,7 @@ watch(
   background: var(--card-bg);
   border-radius: 16px;
   border: 1px solid var(--border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
-}
-
-html[data-theme="dark"] .upsert-topbar {
-  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .upsert-back-btn {
@@ -201,10 +197,6 @@ html[data-theme="dark"] .upsert-topbar {
   border-top: 1px solid var(--border);
   margin-top: 20px;
   width: 100%;
-}
-
-html[data-theme="dark"] .form-actions {
-  border-top-color: rgba(255, 255, 255, 0.08);
 }
 
 .form-actions :deep(.el-button) {

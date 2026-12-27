@@ -52,8 +52,8 @@ const iconStyle = computed(() => ({
   justify-content: center;
   font-weight: 700;
   letter-spacing: 0.5px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #0a84ff, #0a69d7);
-  box-shadow: 0 8px 18px rgba(10, 132, 255, 0.35);
+  color: var(--on-accent);
+  background: var(--btn-primary);
+  box-shadow: var(--btn-shadow);
 }
 </style>

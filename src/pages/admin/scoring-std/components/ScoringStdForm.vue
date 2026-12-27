@@ -253,7 +253,7 @@ defineExpose({
   gap: 12px;
   margin-bottom: 20px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #e4e7ed;
+  border-bottom: 1px solid var(--el-border-color-light);
 }
 
 .standard-total {
@@ -317,7 +317,7 @@ defineExpose({
   min-height: 46px;
   color: var(--el-text-color-placeholder);
   font-size: 13px;
-  border: 1px dashed #dcdfe6;
+  border: 1px dashed var(--el-border-color);
   border-radius: 6px;
   padding: 0 12px;
 }
@@ -326,7 +326,7 @@ defineExpose({
   background: var(--el-bg-color);
   padding: 16px;
   border-radius: 6px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--el-border-color-lighter);
 }
 
 .indicator-item+.indicator-item {

@@ -64,7 +64,7 @@ h2, p { margin: 0; }
 h2 { font-size: 17px; }
 .hint, .item-info { line-height: 1.65; color: var(--text-secondary); }
 .item-info, .final { background: var(--el-fill-color-light); border-radius: 8px; padding: 12px; }
-.final { color: var(--el-color-success); font-weight: 600; }
+.final { color: var(--success); font-weight: 600; }
 .actions { justify-content: flex-end; }
 .actions :deep(.el-button + .el-button) { margin: 0; }
 </style>

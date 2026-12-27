@@ -25,7 +25,7 @@
 
     <section class="stats-grid">
       <StatCard v-for="card in statCards" :key="card.key" :label="card.label" :value="card.value" :sub="card.sub"
-        :icon="card.icon" icon-bg="var(--primary-light)" icon-color="var(--primary-havy)" />
+        :icon="card.icon" icon-bg="var(--primary-light)" icon-color="var(--link-primary)" />
     </section>
 
     <section class="dashboard-grid">
@@ -171,14 +171,14 @@ const statCards = computed(() => {
 const shortcutList = computed(() => {
   const role = userStore.userRole;
   const source = [
-    { id: 'scoring', name: '打分列表', path: '/scoring', icon: 'Edit', color: '#409eff', roles: roleSet },
-    { id: 'submissionScoring', name: '作业评分', path: '/scoring/submissions', icon: 'Checked', color: '#8b5cf6', roles: roleSet },
-    { id: 'submission', name: '提交作业', path: '/normal/submission', icon: 'Document', color: '#14b8a6', roles: ['normal'] },
-    { id: 'project', name: '项目管理', path: '/admin/project', icon: 'Management', color: '#ffaa00', roles: ['super_admin', 'admin'] },
-    { id: 'projectGroup', name: '受审队伍', path: '/admin/project-groups', icon: 'User', color: '#66cc66', roles: ['super_admin', 'admin'] },
-    { id: 'statistic', name: '统计分析', path: '/admin/statistic', icon: 'TrendCharts', color: '#f56c6c', roles: ['super_admin', 'admin'] },
-    { id: 'user', name: '用户管理', path: '/admin/user', icon: 'Avatar', color: '#7b89ff', roles: ['super_admin', 'admin'] },
-    { id: 'home', name: '首页', path: '/home', icon: 'HomeFilled', color: '#9ca3af', roles: ['super_admin', 'admin', 'scorer', 'normal'] },
+    { id: 'scoring', name: '打分列表', path: '/scoring', icon: 'Edit', color: 'var(--link-primary)', roles: roleSet },
+    { id: 'submissionScoring', name: '作业评分', path: '/scoring/submissions', icon: 'Checked', color: 'var(--accent-purple)', roles: roleSet },
+    { id: 'submission', name: '提交作业', path: '/normal/submission', icon: 'Document', color: 'var(--accent-teal)', roles: ['normal'] },
+    { id: 'project', name: '项目管理', path: '/admin/project', icon: 'Management', color: 'var(--warning)', roles: ['super_admin', 'admin'] },
+    { id: 'projectGroup', name: '受审队伍', path: '/admin/project-groups', icon: 'User', color: 'var(--success)', roles: ['super_admin', 'admin'] },
+    { id: 'statistic', name: '统计分析', path: '/admin/statistic', icon: 'TrendCharts', color: 'var(--danger)', roles: ['super_admin', 'admin'] },
+    { id: 'user', name: '用户管理', path: '/admin/user', icon: 'Avatar', color: 'var(--accent-purple)', roles: ['super_admin', 'admin'] },
+    { id: 'home', name: '首页', path: '/home', icon: 'HomeFilled', color: 'var(--info)', roles: ['super_admin', 'admin', 'scorer', 'normal'] },
   ];
   return source.filter((item) => item.roles.includes(role));
 });
@@ -393,6 +393,5 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-@import './styles/homePage.css';
-</style>
+<style scoped src="../styles/workbenchHero.css"></style>
+<style scoped src="./styles/homePage.css"></style>

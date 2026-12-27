@@ -39,12 +39,12 @@ const props = defineProps({
   iconColor: {
     type: String,
     required: false,
-    default: '#409EFF'
+    default: 'var(--link-primary)'
   },
   iconBackground: {
     type: String,
     required: false,
-    default: '#ecf5ff'
+    default: 'var(--primary-light)'
   },
   iconSize: {
     type: [String, Number],
@@ -88,18 +88,15 @@ const customIconStyle = ref({
   /* width: 300px; */
   width: 100%;
   /* max-width: 400px; */
-  /* background: var(--light-gray-background); */
-  box-shadow: 8px 8px 16px #b6b9ba,
-    -8px -8px 16px #fafafd;
-  background-image: linear-gradient(154deg, #b6b9ba, #fafafd);
+  background-image: linear-gradient(154deg, var(--border), var(--surface));
   display: flex;
   flex-direction: column;
 
   padding: 10px 20px;
   margin: 10px 10px;
-  border: 1px solid var(--gray-border);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 1px 1px 7px var(--gray-box-shadow);
+  box-shadow: var(--shadow-sm);
 
   transition: all 0.2s ease-in-out;
 }
@@ -110,9 +107,8 @@ const customIconStyle = ref({
   height: 50px;
   border: none;
   border-radius: 16px;
-  box-shadow: 8px 8px 16px #b6b9ba,
-    -8px -8px 16px #fafafd;
-  background-image: linear-gradient(154deg, #b6b9ba, #f4f6f8);
+  box-shadow: var(--shadow-md);
+  background-image: linear-gradient(154deg, var(--border), var(--bg-secondary));
 }
 
 .btn-out {
@@ -120,20 +116,18 @@ const customIconStyle = ref({
   height: 50px;
   border: none;
   border-radius: 16px;
-  box-shadow: 8px 8px 16px #b6b9ba,
-    -8px -8px 16px #fafafd;
-  background-image: linear-gradient(154deg, #f4f6f8, #b6b9ba);
+  box-shadow: var(--shadow-md);
+  background-image: linear-gradient(154deg, var(--bg-secondary), var(--border));
   transition: all 0.3s ease-in-out;
 }
 
 .btn-out:active {
-  box-shadow: 8px 8px 16px #b6b9ba,
-    -8px -8px 16px #fafafd;
-  background-image: linear-gradient(154deg, #b6b9ba, #f4f6f8);
+  box-shadow: var(--shadow-md);
+  background-image: linear-gradient(154deg, var(--border), var(--bg-secondary));
 }
 
 .overview-card:hover {
-  box-shadow: 2px 3px 7px var(--gray-box-shadow);
+  box-shadow: var(--shadow-md);
   transform: translateY(-5px);
 }
 

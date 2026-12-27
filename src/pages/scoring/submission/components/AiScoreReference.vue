@@ -114,8 +114,8 @@ h2 { font-size: 17px; }
 h3 { font-size: 15px; flex: 1; }
 p, h3, .level, .group-heading span { overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.7; }
 .muted, .level { color: var(--text-secondary); }
-.total b { color: var(--el-color-primary); font-size: 28px; line-height: 1; }
-summary { cursor: pointer; color: var(--el-color-primary); width: fit-content; }
+.total b { color: var(--link-primary); font-size: 28px; line-height: 1; }
+summary { cursor: pointer; color: var(--link-primary); width: fit-content; }
 .level, .reason p { margin-top: 8px; }
 .group { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .group-heading { display: grid; align-items: start; grid-template-columns: auto 1fr auto; width: 100%;
@@ -123,7 +123,7 @@ summary { cursor: pointer; color: var(--el-color-primary); width: fit-content; }
   font: inherit; font-weight: 600; gap: 10px; text-align: left; line-height: 1.7; }
 .group-heading:hover { background: var(--el-fill-color); }
 .group-heading:focus-visible { outline-offset: -3px; }
-.group-heading strong, .index, .grading { color: var(--el-color-primary); }
+.group-heading strong, .index, .grading { color: var(--link-primary); }
 .el-icon { margin-top: 5px; transition: transform .2s; }
 .rotated { transform: rotate(90deg); }
 .body { padding: 16px; }

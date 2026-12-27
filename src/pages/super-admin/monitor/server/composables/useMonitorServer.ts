@@ -377,32 +377,28 @@ export function useMonitorServer() {
       value: statusMeta.value.text,
       sub: dashboard.value.summary.message,
       icon: "Checked",
-      iconColor: "#2563eb",
-      iconBg: "#eaf2ff",
+      iconColor: "var(--link-primary)",
     },
     {
       label: "运行时长",
       value: dashboard.value.application.runtime,
       sub: `${dashboard.value.application.name} · ${dashboard.value.application.version}`,
       icon: "Clock",
-      iconColor: "#0f766e",
-      iconBg: "#dff7f4",
+      iconColor: "var(--accent-teal)",
     },
     {
       label: "CPU 使用",
       value: `${getMetricValue("cpu")}%`,
       sub: `CPU 核心数 ${dashboard.value.server.cpuCores}`,
       icon: "TrendCharts",
-      iconColor: "#ea580c",
-      iconBg: "#fff1e6",
+      iconColor: "var(--warning)",
     },
     {
       label: "JVM 堆",
       value: `${getJvmHeapUsagePercent()}%`,
       sub: `线程数 ${dashboard.value.jvm.threadCount}`,
       icon: "DataAnalysis",
-      iconColor: "#7c3aed",
-      iconBg: "#f3ebff",
+      iconColor: "var(--accent-purple)",
     },
   ]);
 
@@ -413,7 +409,7 @@ export function useMonitorServer() {
       detail: `端口 ${dashboard.value.application.port} · 启动于 ${dashboard.value.application.startTime}`,
       statusText: statusMeta.value.text,
       tagType: statusMeta.value.type,
-      color: "#2563eb",
+      color: "var(--link-primary)",
     },
     {
       name: "数据源",
@@ -421,7 +417,7 @@ export function useMonitorServer() {
       detail: `${dashboard.value.database.type} · ${dashboard.value.database.host}:${dashboard.value.database.port} / ${dashboard.value.database.database}`,
       statusText: dashboard.value.health.datasourceStatus === "UP" ? "正常" : "异常",
       tagType: dashboard.value.health.datasourceStatus === "UP" ? "success" : "danger",
-      color: "#ea580c",
+      color: "var(--warning)",
     },
     {
       name: "Redis",
@@ -429,7 +425,7 @@ export function useMonitorServer() {
       detail: `${dashboard.value.redis.host}:${dashboard.value.redis.port} · DB ${dashboard.value.redis.database}`,
       statusText: dashboard.value.redis.status === "UP" ? "正常" : "异常",
       tagType: dashboard.value.redis.status === "UP" ? "success" : "danger",
-      color: "#7c3aed",
+      color: "var(--accent-purple)",
     },
     {
       name: "主机资源",
@@ -437,7 +433,7 @@ export function useMonitorServer() {
       detail: `${dashboard.value.server.os} · ${dashboard.value.server.cpuCores} 核`,
       statusText: dashboard.value.health.overallStatus === "UP" ? "正常" : "关注",
       tagType: dashboard.value.health.overallStatus === "UP" ? "success" : "warning",
-      color: "#0f766e",
+      color: "var(--accent-teal)",
     },
   ]);
 
@@ -446,21 +442,21 @@ export function useMonitorServer() {
       label: "CPU 使用",
       value: getMetricValue("cpu"),
       note: "近 8 个采样点",
-      color: "#2563eb",
+      color: "var(--link-primary)",
       trend: getTrendDisplaySeries(dashboard.value.metrics.cpu),
     },
     {
       label: "内存使用",
       value: getMetricValue("memory"),
       note: "堆外与系统内存合并展示",
-      color: "#7c3aed",
+      color: "var(--accent-purple)",
       trend: getTrendDisplaySeries(dashboard.value.metrics.memory),
     },
     {
       label: "磁盘使用",
       value: getMetricValue("disk"),
       note: "整体磁盘占用情况",
-      color: "#ea580c",
+      color: "var(--warning)",
       trend: getTrendDisplaySeries(dashboard.value.metrics.disk),
     },
   ]);
@@ -471,7 +467,7 @@ export function useMonitorServer() {
       value: formatBytes(dashboard.value.jvm.heapUsedBytes),
       desc: `占比 ${getJvmHeapUsagePercent()}%`,
       percentage: getJvmHeapUsagePercent(),
-      color: "#7c3aed",
+      color: "var(--accent-purple)",
     },
     {
       label: "堆提交",

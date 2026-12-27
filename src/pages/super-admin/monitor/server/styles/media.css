@@ -14,10 +14,6 @@
 }
 
 @media (max-width: 760px) {
-  .monitor-page {
-    padding: 16px 12px 24px;
-  }
-
   .hero-card {
     padding: 20px 16px;
     flex-direction: column;

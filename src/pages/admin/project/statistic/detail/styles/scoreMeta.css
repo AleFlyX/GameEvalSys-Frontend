@@ -1,0 +1,68 @@
+/* 元数据行 - 精致小标签风格 */
+.score-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  transition: background 0.2s;
+}
+
+.meta-item:hover {
+  background: var(--bg-hover);
+}
+
+/* 恶意评分 > 0 时高亮 */
+.meta-item--warning {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.meta-item--warning:hover {
+  background: color-mix(in srgb, var(--danger) 8%, var(--danger-light));
+}
+
+.meta-item--warning .meta-label,
+.meta-item--warning .meta-value {
+  color: inherit;
+}
+
+.meta-item--warning .meta-value {
+  font-weight: 700;
+}
+
+.meta-label {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.meta-value {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* 处理后分数高亮 */
+.meta-value--primary {
+  color: var(--link-primary);
+  font-weight: 600;
+}
+
+/* 分隔符 */
+.meta-sep {
+  color: var(--border);
+  font-size: 0.65rem;
+  margin: 0 1px;
+  user-select: none;
+}

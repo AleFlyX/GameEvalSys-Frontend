@@ -293,7 +293,7 @@ nav { gap: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
 nav button { display: inline-flex; align-items: center; gap: 8px; padding: 17px 2px; border: none; background: none;
   font: inherit; color: var(--text-secondary); cursor: pointer; border-bottom: 3px solid transparent; }
 nav button span { font-size: 13px; padding: 2px 8px; border-radius: 6px; background: var(--el-fill-color-light); }
-nav button[aria-pressed=true], nav button:hover { color: var(--el-color-primary); }
+nav button[aria-pressed=true], nav button:hover { color: var(--link-primary); }
 nav button[aria-pressed=true] { font-weight: 600; border-bottom-color: currentColor; }
 nav button[aria-pressed=true] span { background: var(--el-color-primary-light-9); }
 .toolbar :is(.el-input, .el-select) { width: min(260px, 100%); }

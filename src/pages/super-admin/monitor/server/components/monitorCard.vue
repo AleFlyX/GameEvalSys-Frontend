@@ -33,10 +33,10 @@ defineProps({
 <style scoped>
 .panel-card {
   padding: 20px;
-  background: var(--monitor-card);
-  border: 1px solid var(--monitor-border);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
   border-radius: 20px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: blur(10px);
 }
 
@@ -51,13 +51,13 @@ defineProps({
 .panel-title {
   font-size: 16px;
   font-weight: 700;
-  color: var(--monitor-text);
+  color: var(--text);
 }
 
 .panel-subtitle {
   margin-top: 4px;
   font-size: 13px;
-  color: var(--monitor-sub);
+  color: var(--text-secondary);
 }
 
 .data-list {

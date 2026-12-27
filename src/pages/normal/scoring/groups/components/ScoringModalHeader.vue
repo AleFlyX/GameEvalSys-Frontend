@@ -33,7 +33,7 @@ defineProps({
   font-size: 22px;
   line-height: 1.3;
   font-weight: 700;
-  color: #1f2a44;
+  color: var(--text);
   letter-spacing: -0.3px;
 }
 
@@ -41,7 +41,7 @@ defineProps({
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: #7b8798;
+  color: var(--text-secondary);
   font-weight: 400;
 }
 

@@ -284,14 +284,14 @@ onMounted(() => {
 
 .form-header {
   padding-bottom: 12px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--border);
 }
 
 .form-title {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text);
 }
 
 .form-content {
@@ -314,13 +314,13 @@ onMounted(() => {
 
 .score-range {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-disabled);
   white-space: nowrap;
 }
 
 .indicator-desc {
   font-size: 12px;
-  color: #606266;
+  color: var(--text-secondary);
   font-style: italic;
 }
 
@@ -335,7 +335,7 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 12px;
   padding-top: 12px;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--border);
 }
 
 :deep(.el-form-item) {

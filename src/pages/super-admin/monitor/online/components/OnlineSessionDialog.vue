@@ -71,6 +71,6 @@ function emitKick(row) {
   display: flex;
   gap: 20px;
   margin-bottom: 12px;
-  color: #606266;
+  color: var(--text-secondary);
 }
 </style>

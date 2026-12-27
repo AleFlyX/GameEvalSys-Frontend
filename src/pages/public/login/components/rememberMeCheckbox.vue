@@ -37,7 +37,7 @@
         </el-scrollbar>
       </div>
     </el-popover>
-    <BaseConfirmModal :dark-mode="darkMode" v-model:visible="showClearConfirm" type="danger"
+    <BaseConfirmModal v-model:visible="showClearConfirm" type="danger"
       @cancel="showClearConfirm = false" modal-zindex="high" content-zindex="high" @confirm="confirmClearHistory"
       title="清空历史账号" content="确定要清空所有已保存的账号吗？" confirmButtonText="确定清空">
     </BaseConfirmModal>
@@ -64,10 +64,6 @@ const props = defineProps({
   maxHistory: {
     type: Number,
     default: 5
-  },
-  darkMode: {
-    type: Boolean,
-    default: false
   }
 });
 
@@ -158,22 +154,14 @@ const formatTime = (timestamp) => {
 }
 
 .account-history-link {
-  color: #0071e3;
+  color: var(--link-primary);
   cursor: pointer;
   font-size: 13px;
   transition: color 0.2s ease;
 }
 
 .account-history-link:hover {
-  color: #004bad;
-}
-
-:root[data-theme='dark'] .account-history-link {
-  color: #0a9eff;
-}
-
-:root[data-theme='dark'] .account-history-link:hover {
-  color: #0080ff;
+  color: var(--link-hover);
 }
 
 .account-history-list {
@@ -231,18 +219,5 @@ const formatTime = (timestamp) => {
 :deep(.el-checkbox__label) {
   font-size: 13px;
   color: var(--text);
-}
-
-:deep(.el-dialog) {
-  border-radius: 12px;
-}
-
-:deep(.el-dialog__header) {
-  border-bottom: 1px solid var(--login-border);
-}
-
-:deep(.el-dialog__body) {
-  padding: 16px;
-  color: var(--login-text);
 }
 </style>

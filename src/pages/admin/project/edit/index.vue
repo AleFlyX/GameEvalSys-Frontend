@@ -408,11 +408,7 @@ onUnmounted(() => {
   background: var(--card-bg);
   border-radius: 16px;
   border: 1px solid var(--border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
-}
-
-html[data-theme="dark"] .project-edit-topbar {
-  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .project-edit-back-btn {
@@ -447,10 +443,6 @@ html[data-theme="dark"] .project-edit-topbar {
   background-color: var(--border);
 }
 
-html[data-theme="dark"] .project-edit-container :deep(.el-tabs__nav-wrap::after) {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
 .project-edit-container :deep(.el-tabs__item) {
   font-size: 15px;
   padding: 0 24px;
@@ -478,10 +470,6 @@ html[data-theme="dark"] .project-edit-container :deep(.el-tabs__nav-wrap::after)
   margin-top: 20px;
 }
 
-html[data-theme="dark"] .form-actions {
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-
 .form-actions :deep(.el-button) {
   min-width: 100px;
   border-radius: 8px;
@@ -506,11 +494,6 @@ html[data-theme="dark"] .form-actions {
   background: var(--bg-secondary);
   border-radius: 12px;
   border: 1px dashed var(--border);
-}
-
-html[data-theme="dark"] .empty-state {
-  background: rgba(255, 255, 255, 0.02);
-  border-color: rgba(255, 255, 255, 0.05);
 }
 
 .submission-tab-content {

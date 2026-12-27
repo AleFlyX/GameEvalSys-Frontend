@@ -1,14 +1,10 @@
 <template>
-  <PagePanel class="menu-management-page">
+  <PagePanel>
     <template #header>
-      <StatCard label="菜单总数" :value="String(menuStats.total)" icon="Grid" icon-color="#2563eb"
-        icon-bg="rgba(37, 99, 235, 0.12)" />
-      <StatCard label="启用菜单" :value="String(menuStats.enabled)" icon="Checked" icon-color="#16a34a"
-        icon-bg="rgba(22, 163, 74, 0.12)" />
-      <StatCard label="隐藏菜单" :value="String(menuStats.hidden)" icon="Warning" icon-color="#d97706"
-        icon-bg="rgba(217, 119, 6, 0.14)" />
-      <StatCard label="叶子节点" :value="String(menuStats.leaf)" icon="Document" icon-color="#0f766e"
-        icon-bg="rgba(15, 118, 110, 0.12)" />
+      <StatCard label="菜单总数" :value="String(menuStats.total)" icon="Grid" icon-color="var(--link-primary)" />
+      <StatCard label="启用菜单" :value="String(menuStats.enabled)" icon="Checked" icon-color="var(--success)" />
+      <StatCard label="隐藏菜单" :value="String(menuStats.hidden)" icon="Warning" icon-color="var(--warning)" />
+      <StatCard label="叶子节点" :value="String(menuStats.leaf)" icon="Document" icon-color="var(--accent-teal)" />
     </template>
 
     <SearchInput size="middle" placeholder="搜索菜单名称、编码、路径或路由名" add-btn-text="新增菜单" @search="handleSearch"
@@ -140,13 +136,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.menu-management-page {
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.72), transparent 28%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.08), transparent 22%),
-    linear-gradient(180deg, #eef3fb 0%, #f7f9fd 100%);
-}
-
 .menu-toolbar-filters {
   display: flex;
   align-items: center;

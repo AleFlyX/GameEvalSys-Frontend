@@ -1,7 +1,7 @@
 <template>
   <PagePanel>
     <template #header>
-      <StatCard icon="Document" label="总项目数" :value="scoringOverview.totalProjects" icon-color="var(--primary-havy)"
+      <StatCard icon="Document" label="总项目数" :value="scoringOverview.totalProjects" icon-color="var(--link-primary)"
         icon-bg="var(--primary-light)" />
       <StatCard icon="Clock" label="进行中的项目" :value="scoringOverview.ongoingProjects" icon-color="var(--warning)"
         icon-bg="var(--warning-light)" />
@@ -13,7 +13,7 @@
 
     <div class="scoring-hero">
       <BaseCard class="hero-copy" shadow="always">
-        <p class="eyebrow">评分工作台</p>
+        <p class="hero-eyebrow">评分工作台</p>
         <h2>优先处理待评分项目，让任务推进更清晰</h2>
         <p class="hero-desc">
           选择项目卡片进入评分
@@ -67,7 +67,7 @@
                 <strong>{{ project.completionRate || '0%' }}</strong>
               </div>
               <el-progress v-if="project.completionRate !== '暂不可用'" :percentage="getCompletionNumber(project.completionRate)" :stroke-width="10"
-                :show-text="false" :color="getProgressColor(project.status)" />
+                :show-text="false" color="var(--progress-color)" />
               <div class="progress-caption">
                 <span>状态：{{ formatProjectStatus(project.status) }}</span>
                 <span>{{ getProjectStageText(project) }}</span>
@@ -142,12 +142,6 @@ const projectStatusTagMap = {
   ended: 'danger'
 };
 
-const projectProgressColorMap = {
-  not_started: '#f59e0b',
-  ongoing: '#2f6bff',
-  ended: '#ef6b6b'
-};
-
 const formatProjectStatus = (status) => projectStatusNameMap[status] || '待处理';
 
 const getProjectStatusTag = (status) => projectStatusTagMap[status] || 'info';
@@ -157,8 +151,6 @@ const getCompletionNumber = (completionRate) => {
   if (!Number.isFinite(parsed)) return 0;
   return Math.min(100, Math.max(0, Math.round(parsed)));
 };
-
-const getProgressColor = (status) => projectProgressColorMap[status] || '#2f6bff';
 
 const getProjectStageText = (project) => {
   if (project?.completionRate === '暂不可用') return '请进入评分页核对最新记录';
@@ -171,6 +163,7 @@ const getProjectStageText = (project) => {
 };
 </script>
 
+<style scoped src="../../styles/workbenchHero.css"></style>
 <style scoped>
 .scoring-hero {
   display: grid;
@@ -179,32 +172,8 @@ const getProjectStageText = (project) => {
   align-items: stretch;
 }
 
-.hero-copy,
-.hero-highlight {
-  border-radius: 24px;
-  overflow: hidden;
-}
-
 .hero-copy {
-  background:
-    radial-gradient(circle at top left, rgba(47, 107, 255, 0.16), transparent 36%),
-    linear-gradient(135deg, var(--card-bg) 0%, #f2f7ff 100%);
-  border: 1px solid var(--border);
   padding: 28px 30px;
-}
-
-html[data-theme="dark"] .hero-copy {
-  background:
-    radial-gradient(circle at top left, rgba(47, 107, 255, 0.08), transparent 36%),
-    linear-gradient(135deg, var(--card-bg) 0%, rgba(255, 255, 255, 0.05) 100%);
-}
-
-.eyebrow {
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #2f6bff;
 }
 
 .hero-copy h2 {
@@ -219,35 +188,6 @@ html[data-theme="dark"] .hero-copy {
   max-width: 640px;
   line-height: 1.75;
   color: var(--text-secondary);
-}
-
-.hero-highlight {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background: linear-gradient(160deg, var(--el-color-primary) 0%, #20b7c7 100%);
-  color: #fff;
-  padding: 24px 24px 22px;
-}
-
-html[data-theme="dark"] .hero-highlight {
-  background: linear-gradient(160deg, var(--el-color-primary) 0%, #1a8a96 100%);
-}
-
-.highlight-label {
-  font-size: 13px;
-  opacity: 0.88;
-}
-
-.hero-highlight strong {
-  font-size: 48px;
-  line-height: 1;
-}
-
-.hero-highlight p {
-  margin: 0;
-  line-height: 1.7;
-  color: rgba(255, 255, 255, 0.88);
 }
 
 .project-workbench {
@@ -281,35 +221,34 @@ html[data-theme="dark"] .hero-highlight {
 }
 
 .project-card {
+  --progress-color: var(--el-color-primary);
   display: flex;
   flex-direction: column;
   gap: 18px;
   border-radius: 24px;
-  background: linear-gradient(180deg, var(--card-bg) 0%, rgba(251, 252, 255, 0.6) 100%);
+  background: linear-gradient(180deg, var(--card-bg), var(--surface));
   border: 1px solid var(--border);
   padding: 22px;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-html[data-theme="dark"] .project-card {
-  background: linear-gradient(180deg, var(--card-bg) 0%, rgba(255, 255, 255, 0.02) 100%);
-}
-
 .project-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 18px 36px rgba(31, 42, 68, 0.12);
-}
-
-.project-card.status-ongoing {
-  border-color: rgba(47, 107, 255, 0.24);
+  box-shadow: var(--shadow-md);
 }
 
 .project-card.status-ended {
-  border-color: rgba(239, 107, 107, 0.18);
+  --progress-color: var(--danger);
 }
 
 .project-card.status-not_started {
-  border-color: rgba(245, 158, 11, 0.22);
+  --progress-color: var(--warning);
+}
+
+.project-card.status-ongoing,
+.project-card.status-ended,
+.project-card.status-not_started {
+  border-color: color-mix(in srgb, var(--progress-color) 24%, var(--surface));
 }
 
 .card-top {
@@ -330,14 +269,14 @@ html[data-theme="dark"] .project-card {
   margin: 0;
   font-size: 20px;
   line-height: 1.45;
-  color: #1f2a44;
+  color: var(--text);
   word-break: break-word;
 }
 
 .project-id {
   flex-shrink: 0;
   font-size: 13px;
-  color: #98a5bc;
+  color: var(--text-secondary);
 }
 
 .card-meta {
@@ -352,16 +291,16 @@ html[data-theme="dark"] .project-card {
   gap: 6px;
   padding: 14px 16px;
   border-radius: 18px;
-  background: #f7f9fd;
+  background: var(--bg-secondary);
 }
 
 .meta-label {
   font-size: 12px;
-  color: #90a0bb;
+  color: var(--text-secondary);
 }
 
 .meta-value {
-  color: #30415f;
+  color: var(--text);
   line-height: 1.5;
 }
 
@@ -371,7 +310,7 @@ html[data-theme="dark"] .project-card {
   gap: 12px;
   padding: 16px 18px;
   border-radius: 20px;
-  background: #f9fbff;
+  background: var(--bg-secondary);
 }
 
 .progress-head,
@@ -383,18 +322,18 @@ html[data-theme="dark"] .project-card {
 }
 
 .progress-head {
-  color: #51627f;
+  color: var(--text-secondary);
 }
 
 .progress-head strong {
   font-size: 22px;
-  color: #1f2a44;
+  color: var(--text);
 }
 
 .progress-caption {
   font-size: 12px;
   line-height: 1.5;
-  color: #90a0bb;
+  color: var(--text-secondary);
 }
 
 .card-actions {

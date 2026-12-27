@@ -246,14 +246,14 @@ onUnmounted(() => {
 .oj-recruit-page {
   width: 100%;
   min-height: 100vh;
-  background: #f5f7fa;
-  color: #333;
+  background: var(--bg-primary);
+  color: var(--text);
 }
 
 /* 导航 */
 .header {
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
   position: sticky;
   top: 0;
   z-index: 99;
@@ -270,7 +270,7 @@ onUnmounted(() => {
 
 .logo {
   font-size: 22px;
-  color: #2d8cf0;
+  color: var(--link-primary);
 }
 
 .nav-links button {
@@ -278,22 +278,22 @@ onUnmounted(() => {
   padding: 8px 12px;
   border: none;
   background: none;
-  color: #555;
+  color: var(--text-secondary);
   cursor: pointer;
   border-radius: 4px;
   transition: 0.3s;
 }
 
 .nav-links button:hover {
-  background: #e8f3ff;
-  color: #2d8cf0;
+  background: var(--primary-light);
+  color: var(--link-primary);
 }
 
 /* banner */
 .banner {
   height: 320px;
-  background: linear-gradient(90deg, #4b6cb7, #182848);
-  color: white;
+  background: var(--brand-background);
+  color: var(--on-accent);
   display: flex;
   align-items: center;
   padding-left: 10%;
@@ -336,16 +336,16 @@ onUnmounted(() => {
 .title {
   font-size: 26px;
   margin-bottom: 30px;
-  color: #2d8cf0;
-  border-left: 6px solid #2d8cf0;
+  color: var(--link-primary);
+  border-left: 6px solid var(--link-primary);
   padding-left: 12px;
 }
 
 .content-card {
-  background: white;
+  background: var(--surface);
   padding: 24px;
   border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
   line-height: 1.8;
 }
 
@@ -365,10 +365,10 @@ onUnmounted(() => {
 }
 
 .faq-item {
-  background: white;
+  background: var(--surface);
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
 }
 
 .faq-question {
@@ -377,30 +377,30 @@ onUnmounted(() => {
   justify-content: space-between;
   font-weight: bold;
   cursor: pointer;
-  background: #f9fbfc;
+  background: var(--bg-secondary);
 }
 
 .faq-answer {
   padding: 0 24px 18px;
   line-height: 1.7;
-  color: #555;
+  color: var(--text-secondary);
 }
 
 .arrow {
   font-size: 20px;
-  color: #2d8cf0;
+  color: var(--link-primary);
 }
 
 /* 时间线 */
 .timeline {
-  background: white;
+  background: var(--surface);
   padding: 24px;
   border-radius: 12px;
 }
 
 .time-item {
   padding: 16px 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border);
 }
 
 .time-item:last-child {
@@ -408,29 +408,29 @@ onUnmounted(() => {
 }
 
 .time-item h4 {
-  color: #2d8cf0;
+  color: var(--link-primary);
   margin-bottom: 6px;
 }
 
 /* 加入我们 */
 .join-section {
-  background: #e8f3ff;
+  background: var(--primary-light);
 }
 
 .join-card {
-  background: white;
+  background: var(--surface);
   padding: 40px;
   border-radius: 16px;
   text-align: center;
 }
 
 .join-card h2 {
-  color: #ff5c33;
+  color: var(--danger);
   margin-bottom: 16px;
 }
 
 .tip {
-  color: #666;
+  color: var(--text-secondary);
   margin-bottom: 24px;
 }
 
@@ -438,19 +438,19 @@ onUnmounted(() => {
   width: 200px;
   height: 200px;
   margin: 0 auto;
-  background: #f5f7fa;
-  border: 2px dashed #ccc;
+  background: var(--bg-primary);
+  border: 2px dashed var(--input-border-hover);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #999;
+  color: var(--text-secondary);
 }
 
 /* 底部 */
 .footer {
   text-align: center;
   padding: 30px;
-  color: #888;
-  background: white;
+  color: var(--text-secondary);
+  background: var(--surface);
 }
 </style>

@@ -14,11 +14,11 @@ export const getProgressPercentage = (score, maxScore) => {
  * 根据得分获取颜色
  */
 export const getScoreColor = (percentage) => {
-  if (percentage >= 80) return "#67c23a";
-  if (percentage >= 70) return "#409eff";
-  if (percentage >= 60) return "#e6a23c";
+  if (percentage >= 80) return "var(--success)";
+  if (percentage >= 70) return "var(--link-primary)";
+  if (percentage >= 60) return "var(--warning)";
   console.log(percentage);
-  return "#f56c6c";
+  return "var(--danger)";
 };
 
 /**

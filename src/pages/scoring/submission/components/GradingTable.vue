@@ -63,7 +63,7 @@ tbody tr:hover, tbody tr:focus-within { background: var(--el-fill-color-lighter)
 .time, .points { white-space: nowrap; }
 .time span { display: block; }
 .person span, .time span, .points { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
-.points strong { color: var(--el-color-primary); font-size: 17px; }
+.points strong { color: var(--link-primary); font-size: 17px; }
 .summary { line-height: 1.65; min-width: 205px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; overflow: hidden; }
 td:last-child { white-space: nowrap; }

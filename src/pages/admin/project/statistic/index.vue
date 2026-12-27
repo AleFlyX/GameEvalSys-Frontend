@@ -192,7 +192,6 @@ onMounted(() => {
 /* ==================== 全局布局 ==================== */
 .project-statistic-list-container {
   padding: 32px 24px;
-  /* background-color: #f9fafb; */
   min-height: 100vh;
   background: var(--bg-primary);
 }

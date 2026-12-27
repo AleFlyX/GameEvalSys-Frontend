@@ -46,11 +46,10 @@ const handleClick = (e) => {
   padding: 8px 16px;
   height: auto;
   border: none;
-  outline: none;
   cursor: pointer;
   border-radius: 99px;
-  background-color: var(--bg-secondary, #f9fafb);
-  color: var(--text-primary, #111827);
+  background-color: var(--bg-secondary);
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   transition: all 0.2s ease;
@@ -58,18 +57,7 @@ const handleClick = (e) => {
 }
 
 .page-back-content:hover {
-  background-color: var(--el-color-primary-light-9, #ecf5ff);
-  color: var(--el-color-primary, #409eff);
-}
-
-html[data-theme="dark"] .page-back-content {
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #e5e7eb;
-}
-
-html[data-theme="dark"] .page-back-content:hover {
-  background-color: rgba(64, 158, 255, 0.15);
-  /* var(--el-color-primary-light-9) in dark */
-  color: #409eff;
+  background-color: var(--primary-light);
+  color: var(--link-primary);
 }
 </style>

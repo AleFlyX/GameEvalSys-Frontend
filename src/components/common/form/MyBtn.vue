@@ -53,8 +53,8 @@ const handleClick = (e) => {
   gap: 8px;
   border-radius: 12px;
   border: 1px solid transparent;
-  background: var(--bg-secondary, #f8fafc);
-  color: var(--text-secondary, #54657f);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -68,7 +68,8 @@ const handleClick = (e) => {
 }
 
 .btn:focus-visible {
-  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.16);
+  outline: 2px solid var(--link-primary);
+  outline-offset: 2px;
 }
 
 .btn--small {
@@ -90,76 +91,45 @@ const handleClick = (e) => {
 }
 
 .btn--default {
-  background-color: var(--bg-secondary, #f8fafc);
-  color: var(--text-secondary, #54657f);
-  border-color: var(--border, #dbe4f0);
-}
-
-html[data-theme="dark"] .btn--default {
-  background-color: var(--bg-secondary, #2c2c2c);
-  /* color: var(--text-secondary, #97a6bb);
-  border-color: var(--border, #4c4c4c); */
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  border-color: var(--border);
 }
 
 .btn--default:hover:not(:disabled) {
-  background-color: var(--bg-primary, #eef4fb);
-  border-color: var(--border, #c9d7e8);
+  background-color: var(--bg-hover);
+  border-color: var(--border);
   transform: translateY(-1px);
 }
 
-html[data-theme="dark"] .btn--default:hover:not(:disabled) {
-  background-color: var(--bg-hover, #2c2c2c);
-  border-color: var(--border-hover, #4c4c4c);
-}
-
 .btn--primary {
-  background: linear-gradient(135deg, var(--primary-havy, #2f6bff) 0%, #20b7c7 100%);
-  color: #ffffff;
-  box-shadow: 0 10px 24px rgba(47, 107, 255, 0.18);
-}
-
-html[data-theme="dark"] .btn--primary {
-  box-shadow: 0 10px 24px rgba(47, 107, 255, 0.4);
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  box-shadow: var(--btn-shadow);
 }
 
 .btn--primary:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.03);
-  box-shadow: 0 14px 28px rgba(47, 107, 255, 0.24);
-}
-
-html[data-theme="dark"] .btn--primary:hover:not(:disabled) {
-  box-shadow: 0 14px 28px rgba(47, 107, 255, 0.5);
+  box-shadow: var(--btn-shadow-hover);
 }
 
 .btn--danger {
-  background: linear-gradient(135deg, var(--danger, #ef6b6b) 0%, #f28b82 100%);
-  color: #ffffff;
-  box-shadow: 0 10px 24px rgba(239, 107, 107, 0.18);
-}
-
-.btn--danger:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.03);
-}
-
-html[data-theme="dark"] .btn--danger {
-  box-shadow: 0 10px 24px rgba(239, 107, 107, 0.4);
+  background: var(--danger-solid);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn--warning {
-  background: linear-gradient(135deg, #f59e0b 0%, #f6b73c 100%);
-  color: #fff;
-  box-shadow: 0 10px 24px rgba(245, 158, 11, 0.18);
+  background: var(--warning-solid);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-sm);
 }
 
+.btn--danger:hover:not(:disabled),
 .btn--warning:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.03);
-}
-
-html[data-theme="dark"] .btn--warning {
-  box-shadow: 0 10px 24px rgba(245, 158, 11, 0.4);
 }
 
 .btn--link {
@@ -167,32 +137,24 @@ html[data-theme="dark"] .btn--warning {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--primary, #2f6bff);
+  color: var(--link-primary);
   box-shadow: none;
 }
 
 .btn--link:hover:not(:disabled) {
-  color: var(--primary-havy, #1f57df);
+  color: var(--link-hover);
 }
 
 .btn--pro {
-  background: var(--card-bg, linear-gradient(180deg, #ffffff 0%, #eef3fb 100%));
-  color: var(--text-primary, #1f2a44);
-  border-color: var(--border, #d8e2ef);
-  box-shadow: 0 12px 26px rgba(31, 42, 68, 0.08);
-}
-
-html[data-theme="dark"] .btn--pro {
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.4);
+  background: var(--card-bg);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn--pro:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 16px 30px rgba(31, 42, 68, 0.12);
-}
-
-html[data-theme="dark"] .btn--pro:hover:not(:disabled) {
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-md);
 }
 
 .btn:disabled,

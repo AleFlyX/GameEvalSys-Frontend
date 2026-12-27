@@ -1004,17 +1004,7 @@ onMounted(() => {
   padding: 32px 0 28px;
   box-sizing: border-box;
   color: var(--text);
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.72), transparent 28%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.08), transparent 22%),
-    linear-gradient(180deg, #eef3fb 0%, #f7f9fd 100%);
-}
-
-html[data-theme="dark"] .ai-settings-page {
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.05), transparent 30%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.18), transparent 24%),
-    linear-gradient(180deg, #1b1b1e 0%, #1d1d1f 100%);
+  background: var(--page-background);
 }
 
 .ai-settings-shell {
@@ -1045,7 +1035,7 @@ html[data-theme="dark"] .ai-settings-page {
   width: 260px;
   height: 260px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.16), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--link-primary) 16%, transparent), transparent 68%);
   pointer-events: none;
 }
 
@@ -1066,9 +1056,9 @@ html[data-theme="dark"] .ai-settings-page {
   width: 56px;
   height: 56px;
   border-radius: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 12px 26px rgba(37, 99, 235, 0.28);
+  color: var(--on-accent);
+  background: var(--btn-primary);
+  box-shadow: var(--btn-shadow);
 }
 
 .ai-hero-copy {
@@ -1116,7 +1106,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.1);
+  background: var(--bg-secondary);
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -1135,7 +1125,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
   text-align: center;
 }
@@ -1160,12 +1150,12 @@ html[data-theme="dark"] .ai-settings-page {
   height: 72px;
   border-radius: 22px;
   color: var(--warning);
-  background: rgba(217, 119, 6, 0.12);
+  background: var(--warning-light);
 }
 
 .ai-state-card--forbidden .ai-state-icon {
   color: var(--danger);
-  background: rgba(239, 68, 68, 0.12);
+  background: var(--danger-light);
 }
 
 .ai-state-title {
@@ -1218,7 +1208,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 18px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
 }
 
@@ -1339,13 +1329,13 @@ html[data-theme="dark"] .ai-settings-page {
 }
 
 .notice-panel--warning {
-  border-color: rgba(217, 119, 6, 0.42);
-  background: rgba(217, 119, 6, 0.09);
+  border-color: color-mix(in srgb, var(--warning) 42%, transparent);
+  background: var(--warning-light);
 }
 
 .notice-panel--info {
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(37, 99, 235, 0.07);
+  border-color: color-mix(in srgb, var(--link-primary) 28%, transparent);
+  background: var(--primary-light);
 }
 
 .notice-icon {
@@ -1354,7 +1344,7 @@ html[data-theme="dark"] .ai-settings-page {
 }
 
 .notice-panel--warning .notice-icon {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .notice-panel--info .notice-icon {
@@ -1430,7 +1420,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 20px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: var(--card-backdrop);
   color: var(--text);
 }
@@ -1460,7 +1450,7 @@ html[data-theme="dark"] .ai-settings-page {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--link-primary);
-  background: rgba(37, 99, 235, 0.1);
+  background: var(--primary-light);
 }
 
 .section-heading {
@@ -1596,7 +1586,7 @@ html[data-theme="dark"] .ai-settings-page {
 .readonly-value code {
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--bg-hover);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--text);
@@ -1665,7 +1655,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.07);
+  background: var(--bg-secondary);
 }
 
 .worker-grid {
@@ -1689,7 +1679,7 @@ html[data-theme="dark"] .ai-settings-page {
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.07);
+  background: var(--bg-secondary);
 }
 
 .readonly-label {
@@ -1731,7 +1721,7 @@ html[data-theme="dark"] .ai-settings-page {
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--card-bg);
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(14px);
 }
 
@@ -1751,12 +1741,12 @@ html[data-theme="dark"] .ai-settings-page {
   height: 8px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 0 3px var(--success-light);
 }
 
 .action-dot.is-saving {
   background: var(--warning);
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2);
+  box-shadow: 0 0 0 3px var(--warning-light);
   animation: ai-pulse 1.1s ease-in-out infinite;
 }
 

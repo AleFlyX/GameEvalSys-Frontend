@@ -1,15 +1,6 @@
 <template>
   <div class="login-page">
-    <!-- 主题切换按钮 -->
-    <div class="theme-toggle" @click="handleThemeToggle" title="切换主题">
-      <el-icon v-if="isDarkMode">
-        <Sunny />
-      </el-icon>
-      <el-icon v-else>
-        <Moon />
-      </el-icon>
-      <span>{{ isDarkMode ? '浅色' : '暗黑' }}</span>
-    </div>
+    <ThemeToggle class="login-theme-toggle" with-label />
 
     <!-- 左侧品牌展示区 -->
     <div class="login-brand-panel">
@@ -17,11 +8,6 @@
       <div class="brand-content">
         <div class="brand-header">
           <BrandIcon size="large" :is-collapsed="true" />
-          <!-- <div class="logo-box">
-            <el-icon>
-              <DataAnalysis />
-            </el-icon>
-          </div> -->
           <h1 class="brand-title">课题项目打分系统</h1>
         </div>
         <p class="brand-slogan">为项目评审提供高效、透明、标准化的评估体验</p>
@@ -62,7 +48,7 @@
           :default-data="lastLoginAccount" @submit="handleFormSubmit" @forgot-password="handleForgotPassword">
           <!-- 记住我复选框插槽 -->
           <template #remember>
-            <RememberMeCheckbox :dark-mode="isDarkMode" v-model="rememberMe" :history-list="accountHistory"
+            <RememberMeCheckbox v-model="rememberMe" :history-list="accountHistory"
               :max-history="5" @select-account="handleSelectAccount" @remove-account="handleRemoveAccount"
               @clear-history="handleClearHistory" />
           </template>
@@ -71,13 +57,13 @@
     </div>
 
     <!-- 滑块验证组件 -->
-    <SlideBlock :dark-mode="isDarkMode" ref="validateBlock" v-model:visible="showSlideBlock"
+    <SlideBlock ref="validateBlock" v-model:visible="showSlideBlock"
       @success="handlePassValidate" />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useUserStore } from '@/stores/modules/userStore.js';
@@ -87,18 +73,18 @@ import { fetchAndInjectBackendRoutes } from '@/router/permission';
 import { setDynamicRoutesReady } from '@/domain/dynamicRoutes/dynamicRouteState.js';
 
 // 导入子组件
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import LoginForm from './components/loginForm.vue';
 import RememberMeCheckbox from './components/rememberMeCheckbox.vue';
 import SlideBlock from './components/slideBlock.vue';
 
 // 导入 Composables
 import { useLoginForm } from './composables/useLoginForm.js';
-import { useTheme } from '../../../composables/useTheme.js';
 import { useLoginHistory } from './composables/useLoginHistory.js';
 import BrandIcon from '@/components/icons/BrandIcon.vue';
 
 // 获取图标
-const { Sunny, Moon, DataLine, CircleCheck: Checked } = elementIconMap;
+const { DataLine, CircleCheck: Checked } = elementIconMap;
 
 // ============ 路由和状态管理 ============
 const router = useRouter();
@@ -106,13 +92,6 @@ const userStore = useUserStore();
 
 // ============ Composables ============
 const { loginFormRef: formRef, loginForm, loginRules, validateForm } = useLoginForm();
-const {
-  // effectiveTheme,
-  isDarkMode,
-  toggleTheme,
-  initTheme,
-  initStorageListener
-} = useTheme();
 const {
   accountHistory,
   rememberMe,
@@ -132,27 +111,13 @@ const validateBlock = ref(null);
 const lastLoginAccount = getLastLoginAccount();
 
 // ============ 生命周期 ============
-let unsubscribeTheme = null;
-let unsubscribeStorage = null;
-
 onMounted(() => {
-  // 初始化主题
-  unsubscribeTheme = initTheme();
-  // 初始化存储监听（支持跨标签页同步）
-  unsubscribeStorage = initStorageListener();
-  // 初始化账号历史
   initHistory();
 
   // 如果设置了记住我，自动填充最后登录账号
   if (rememberMe.value && lastLoginAccount) {
     loginForm.value.username = lastLoginAccount.username;
   }
-});
-
-// 组件卸载时清理
-onUnmounted(() => {
-  unsubscribeTheme?.();
-  unsubscribeStorage?.();
 });
 
 // ============ 事件处理 ============
@@ -243,91 +208,6 @@ const handleRemoveAccount = (username) => {
 const handleClearHistory = () => {
   clearHistory();
 };
-
-/**
- * 处理主题切换
- */
-const handleThemeToggle = () => {
-  if (isDarkMode.value) {
-    toggleTheme('light');
-  } else {
-    toggleTheme('dark');
-  }
-};
 </script>
 
-<style scoped>
-@import './styles/LoginPage.css';
-
-/* ============ Element Plus 组件样式覆盖 ============ */
-:deep(.el-form-item) {
-  margin-bottom: 20px;
-}
-
-:deep(.el-form-item__label) {
-  color: var(--text);
-}
-
-:deep(.el-form-item__error) {
-  color: var(--error);
-  font-size: 12px;
-}
-
-:deep(.el-input__wrapper) {
-  padding: 2px 12px;
-  border-radius: 12px;
-  background: var(--input-bg);
-  box-shadow: inset 0 0 0 1px var(--input-border);
-  transition: all 0.2s ease;
-}
-
-:deep(.el-input__wrapper:hover) {
-  box-shadow: inset 0 0 0 1px var(--input-border-hover);
-}
-
-:deep(.el-input__wrapper.is-focus) {
-  background: var(--input-bg-focus);
-  box-shadow: 0 0 0 2px var(--input-border-focus);
-}
-
-:deep(.el-input__inner) {
-  color: var(--text);
-}
-
-:deep(.el-input__inner::placeholder) {
-  color: var(--text-disabled);
-}
-
-:deep(.el-input__prefix .el-icon) {
-  color: var(--text-secondary);
-}
-
-:deep(.el-button--primary) {
-  background: var(--btn-primary);
-  border: none;
-}
-
-:deep(.el-button--primary:hover) {
-  background: var(--btn-primary);
-  opacity: 0.9;
-}
-
-@media (max-width: 480px) {
-  :deep(.el-form-item) {
-    margin-bottom: 16px;
-  }
-
-  :deep(.el-button) {
-    width: 100%;
-  }
-}
-
-:deep(.el-input__inner:focus) {
-  outline: none;
-}
-
-:deep(.el-button:focus-visible) {
-  outline: 2px solid var(--link-primary);
-  outline-offset: 2px;
-}
-</style>
+<style scoped src="./styles/LoginPage.css"></style>

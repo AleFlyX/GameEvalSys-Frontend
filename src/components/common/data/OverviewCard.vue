@@ -36,7 +36,7 @@ const props = defineProps({
   iconColor: {
     type: String,
     required: false,
-    default: 'var(--primary-havy)'
+    default: 'var(--link-primary)'
   },
   iconBackground: {
     type: String,
@@ -66,11 +66,11 @@ const props = defineProps({
 // 处理空字符串场景
 const validateIconColor = computed(() => {
   // 如果传入的是空字符串/空值，用默认值，否则用传入的值
-  return props.iconColor?.trim() === '' ? '#409EFF' : props.iconColor
+  return props.iconColor?.trim() === '' ? 'var(--link-primary)' : props.iconColor
 })
 
 const validateIconBackground = computed(() => {
-  return props.iconBackground?.trim() === '' ? '#ecf5ff' : props.iconBackground
+  return props.iconBackground?.trim() === '' ? 'var(--primary-light)' : props.iconBackground
 })
 
 const resolvedIcon = computed(() => getElementIcon(props.icon))
@@ -104,15 +104,15 @@ const customIconStyle = ref({
 
   padding: 10px 20px;
   margin: 10px 10px;
-  border: 1px solid var(--gray-border);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 1px 1px 7px var(--gray-box-shadow);
+  box-shadow: var(--shadow-sm);
 
   transition: all 0.2s ease-in-out;
 }
 
 .overview-card:hover {
-  box-shadow: 2px 3px 7px var(--gray-box-shadow);
+  box-shadow: var(--shadow-md);
   transform: translateY(-5px);
 }
 

@@ -61,8 +61,8 @@ defineProps({
   gap: 10px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: rgba(37, 99, 235, 0.04);
-  border: 1px solid rgba(37, 99, 235, 0.08);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .menu-debug-row strong {

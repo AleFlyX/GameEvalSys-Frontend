@@ -3,10 +3,10 @@
     <template #header>
       <StatCard label="总用户数" :value="userOverview.totalUsers" sub="平台用户总数" icon="User" />
       <StatCard label="管理员" :value="userOverview.adminUsers" sub="管理员和超级管理员总数" icon="Avatar" />
-      <StatCard label="打分用户" :value="userOverview.scorerUsers" sub="运行打分用户数" icon="Edit" icon-color="#66cc66"
-        icon-bg="#e6ffe6" />
-      <StatCard label="普通用户" :value="userOverview.normalUsers" sub="普通不参与打分用户" icon="Collection" icon-color="#ffaa00"
-        icon-bg="#ffeecc" />
+      <StatCard label="打分用户" :value="userOverview.scorerUsers" sub="运行打分用户数" icon="Edit" icon-color="var(--success)"
+        icon-bg="var(--success-light)" />
+      <StatCard label="普通用户" :value="userOverview.normalUsers" sub="普通不参与打分用户" icon="Collection" icon-color="var(--warning)"
+        icon-bg="var(--warning-light)" />
     </template>
 
     <SearchInput size="middle" placeholder="搜索用户名或姓名..." @search="handleSearch" @add="openCreateModal">

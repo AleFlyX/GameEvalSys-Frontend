@@ -185,7 +185,7 @@ onMounted(() => {
 .hero-summary,
 .toolbar-panel,
 .task-section {
-  border: 1px solid rgba(227, 234, 245, 0.95);
+  border: 1px solid var(--border);
   backdrop-filter: blur(8px);
 }
 
@@ -200,7 +200,7 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   margin-bottom: 18px;
-  color: #2f6bff;
+  color: var(--link-primary);
 }
 
 .hero-copy {
@@ -214,7 +214,7 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: #2f6bff;
+  color: var(--link-primary);
 }
 
 .hero-copy h2 {
@@ -281,10 +281,10 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
-  border: 1px solid #dce5f2;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: #f8fbff;
-  color: #54657f;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -296,9 +296,9 @@ onMounted(() => {
 
 .filter-tab.active {
   border-color: transparent;
-  background: linear-gradient(135deg, #2f6bff 0%, #20b7c7 100%);
-  color: #fff;
-  box-shadow: 0 12px 24px rgba(47, 107, 255, 0.22);
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  box-shadow: var(--btn-shadow);
 }
 
 .task-section {

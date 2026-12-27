@@ -338,7 +338,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 | Store | 文件 | 职责与关键点 |
 | --- | --- | --- |
 | `userStore` | `userStore.js` | 会话与权限状态，见第 6 节 |
-| `themeStore` | `themeStore.js` | 主题状态 `currentTheme`/`effectiveTheme`/`isDarkMode`；`persistTheme` 写 `localStorage.login_theme`；`useTheme()` 负责解析 `auto`、设置 `html[data-theme]` 与 `.dark` class、监听系统主题与跨标签 `storage` 事件 |
+| `themeStore` | `themeStore.js` | `currentTheme` 记录偏好，`effectiveTheme` 根据偏好与系统配色计算。入口 `main.js` 在挂载路由前调用 `initTheme(pinia)`，同步 `html[data-theme]`、Element Plus 的 `.dark`、系统配色和跨标签变化。页面通过 `ThemeToggle.vue` 切换，颜色统一引用 `src/assets/main.css` 的语义变量，Canvas 通过 `useTheme().effectiveTheme` 触发重绘 |
 | `loadingStore` | `loadingStore.js` | 按 key 管理加载计数与延时显示（默认 loading 延迟 200ms、骨架屏 2000ms）；`start/end/isLoading/isSkeleton` |
 | `scoreStore` | `scoreStore.js` | 评分标准与评分记录双层缓存，见 7.2 |
 | `projectStore` | `projectStore.js` | 项目详情双层缓存，见 7.2 |
@@ -399,7 +399,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 | `userInfo` | `session.startSession`、`session.saveSession({ source: 'profile' })` | `userStore` 初始化、`resolveCacheIdentity`（`scoreStore`/`projectStore` 缓存身份）、菜单缓存身份、`GET /auth/me` 水合 | `clearSession`；损坏 JSON/非对象会被安全清理 |
 | `menuTree:v2:<role>:<id>` | `setDynamicMenuTree` / `dynamicRouteMenu.writeStoredMenuTree` | 当前身份缓存：`readStoredMenuTree`、`bootstrapRoutesFromStorage`、侧边栏 | `resetDynamicRouteState`（登出/`clearSession`/会话失效）；`setDynamicMenuTree([])` 清全部身份缓存并写当前身份空树；按 TTL 24h 过期清理 |
 | `menuTree`（旧） | 仅历史版本 | 迁移读取一次 | 迁移后立即删除；`resetDynamicRouteState`/`clearAllStoredMenuTrees` 也会清理 |
-| `login_theme` | `themeStore.persistTheme` | `themeStore` 初始化、`useTheme` | 不主动清理 |
+| `login_theme` | `themeStore.toggleTheme` | `themeStore.restoreTheme` | 不主动清理，删除后跟随系统 |
 | `game-evaluate:score-cache:v1:<namespace>:score-standards` / `:scoring-records` | `scoreStore` | `scoreStore` | 过期惰性清理/显式 `clear*`；登出/`clearSession`/登录切换/多标签外部退出清空全部已登记用户缓存 key；TTL 见 7.2 |
 | `game-evaluate:project-cache:v1:<namespace>:project-details` | `projectStore` | `projectStore` | 同上 |
 

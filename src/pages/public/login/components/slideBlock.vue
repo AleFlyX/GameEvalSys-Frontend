@@ -1,5 +1,5 @@
 <template>
-  <BaseDialogModal :dark-mode="darkMode" :max-width="handleMaxWidth()" :min-width="handleMinWidth()" v-bind="$attrs"
+  <BaseDialogModal :max-width="handleMaxWidth()" :min-width="handleMinWidth()" v-bind="$attrs"
     :visible="visible" @update:visible="$emit('update:visible', $event)" :allowMaskClose="isSuccess">
     <template #header>
       验证
@@ -45,10 +45,6 @@ import { blockValidateDelay } from '../config/loginConfig' //发送登录请求�
 
 const props = defineProps({
   visible: {
-    type: Boolean,
-    default: false
-  },
-  darkMode: {
     type: Boolean,
     default: false
   }
@@ -239,12 +235,8 @@ onUnmounted(() => {
   border-radius: 8px;
   padding: 12px 16px;
   border: 1px solid var(--input-border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-sm);
   transition: all 0.3s ease;
-}
-
-:root[data-theme='dark'] .captcha-container {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .captcha-header {
@@ -272,11 +264,7 @@ onUnmounted(() => {
 }
 
 .refresh-btn:hover {
-  color: #0071e3;
-}
-
-:root[data-theme='dark'] .refresh-btn:hover {
-  color: #0a9eff;
+  color: var(--link-primary);
 }
 
 .slider-track {
@@ -286,13 +274,9 @@ onUnmounted(() => {
   border-radius: 40px;
   cursor: pointer;
   overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: inset 0 1px 2px var(--border);
   border: 1px solid var(--input-border);
   transition: all 0.2s ease;
-}
-
-:root[data-theme='dark'] .slider-track {
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* 缺口视觉标记（灰色虚线区域） */
@@ -303,10 +287,10 @@ onUnmounted(() => {
   width: 40px;
   /* 与滑块同宽 */
   background: repeating-linear-gradient(45deg,
-      rgba(100, 116, 139, 0.3),
-      rgba(100, 116, 139, 0.3) 8px,
-      rgba(148, 163, 184, 0.3) 8px,
-      rgba(148, 163, 184, 0.3) 16px);
+      var(--input-border),
+      var(--input-border) 8px,
+      var(--bg-hover) 8px,
+      var(--bg-hover) 16px);
   border-radius: 40px;
   pointer-events: none;
   /* 让缺口标记不干扰拖拽 */
@@ -321,7 +305,7 @@ onUnmounted(() => {
   height: 40px;
   background: var(--card-bg);
   border-radius: 40px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -335,33 +319,21 @@ onUnmounted(() => {
   color: var(--text);
 }
 
-:root[data-theme='dark'] .slider-button {
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-}
-
 .slider-button.reset {
   transition: all 0.25s ease;
 }
 
 .slider-button.dragging {
   cursor: grabbing;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
   background: var(--input-bg);
 }
 
-:root[data-theme='dark'] .slider-button.dragging {
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
-}
-
 .slider-button.success {
-  background: var(--success);
-  color: white;
+  background: var(--success-solid);
+  color: var(--on-accent);
   cursor: default;
-  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
-}
-
-:root[data-theme='dark'] .slider-button.success {
-  box-shadow: 0 2px 8px rgba(52, 211, 153, 0.2);
+  box-shadow: var(--shadow-sm);
 }
 
 .error-msg {
@@ -369,7 +341,7 @@ onUnmounted(() => {
   height: 13px;
   margin-top: 8px;
   font-size: 12px;
-  color: var(--error);
+  color: var(--danger);
   text-align: center;
   transition: ease-in-out 0.2s;
 }

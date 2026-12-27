@@ -1,9 +1,9 @@
 <template>
-  <PagePanel class="online-monitor-page">
+  <PagePanel>
     <template #header>
       <StatCard v-for="item in overviewCards" :key="item.label" class="overview-card" :label="item.label"
         :value="item.value" :sub="item.sub" label-placement="body" :icon="item.icon" :icon-color="item.iconColor"
-        :icon-bg="item.iconBg" :icon-size="42" :icon-radius="14" />
+        :icon-size="42" :icon-radius="14" />
     </template>
     <p v-dev>{{ onlineList }}</p>
     <MyBtn v-dev
@@ -130,32 +130,28 @@ const overviewCards = computed(() => [
     value: String(overview.value.onlineUserCount),
     sub: `总用户 ${overview.value.totalUsers}`,
     icon: 'UserFilled',
-    iconColor: '#2563eb',
-    iconBg: 'rgba(37, 99, 235, 0.12)',
+    iconColor: 'var(--link-primary)',
   },
   {
     label: '活跃会话',
     value: String(overview.value.activeSessionCount),
     sub: '系统会话总量',
     icon: 'Connection',
-    iconColor: '#0f766e',
-    iconBg: 'rgba(15, 118, 110, 0.12)',
+    iconColor: 'var(--accent-teal)',
   },
   {
     label: '禁用账号',
     value: String(overview.value.disabledUserCount),
     sub: '系统异常状态',
     icon: 'Warning',
-    iconColor: '#d97706',
-    iconBg: 'rgba(217, 119, 6, 0.14)',
+    iconColor: 'var(--warning)',
   },
   {
     label: '筛选模式',
     value: queryParams.value.onlineOnly ? '在线' : '全部',
     sub: queryParams.value.role ? roleLabelMap[queryParams.value.role] || queryParams.value.role : '全部角色',
     icon: 'Filter',
-    iconColor: '#7c3aed',
-    iconBg: 'rgba(124, 58, 237, 0.12)',
+    iconColor: 'var(--accent-purple)',
   },
 ]);
 
@@ -289,32 +285,11 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.online-monitor-page {
-  --panel-max-width: min(1360px, calc(100% - 40px));
-  background:
-    radial-gradient(circle at top left, rgba(255, 255, 255, 0.84), transparent 24%),
-    radial-gradient(circle at 88% 10%, rgba(37, 99, 235, 0.08), transparent 18%),
-    linear-gradient(180deg, #f6f8fb 0%, #edf2f7 100%);
-}
-
-.online-monitor-page :deep(.panel-header) {
-  gap: 14px;
-}
-
-.online-monitor-page :deep(.data-list) {
-  padding-top: 24px;
-}
-
 .overview-card {
   --stat-card-padding: 20px;
   --stat-card-radius: 20px;
-  --stat-card-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
-  --stat-card-hover-shadow: 0 16px 36px rgba(15, 23, 42, 0.11);
-  --stat-label-color: #64748b;
   --stat-value-size: 30px;
   --stat-value-weight: 800;
-  --stat-value-color: #0f172a;
-  --stat-sub-color: #94a3b8;
 }
 
 .online-toolbar-shell {
@@ -325,9 +300,9 @@ onMounted(() => {
 .page-hero,
 .filter-panel {
   border-radius: 22px;
-  border: 1px solid rgba(226, 232, 240, 0.95);
-  background: rgba(255, 255, 255, 0.82);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.05);
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-sm);
   backdrop-filter: blur(10px);
 }
 
@@ -345,12 +320,12 @@ onMounted(() => {
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #2563eb;
+  color: var(--link-primary);
 }
 
 .page-title {
   margin: 0;
-  color: #0f172a;
+  color: var(--text);
   font-size: 30px;
   font-weight: 800;
   line-height: 1.1;
@@ -359,7 +334,7 @@ onMounted(() => {
 .page-subtitle {
   margin: 10px 0 0;
   max-width: 700px;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -378,8 +353,8 @@ onMounted(() => {
   min-height: 36px;
   padding: 0 14px;
   border-radius: 999px;
-  background: rgba(37, 99, 235, 0.08);
-  color: #1d4ed8;
+  background: var(--primary-light);
+  color: var(--link-primary);
   font-size: 13px;
   font-weight: 700;
 }
@@ -399,14 +374,7 @@ onMounted(() => {
 }
 
 .online-form :deep(.el-form-item__label) {
-  color: #475569;
-}
-
-.online-form :deep(.el-input__wrapper),
-.online-form :deep(.el-select__wrapper) {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dbe4f0;
-  box-shadow: none;
+  color: var(--text-secondary);
 }
 
 .online-form-actions {
@@ -424,19 +392,6 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-.online-pagination :deep(.el-pagination__total),
-.online-pagination :deep(.btn-prev),
-.online-pagination :deep(.btn-next),
-.online-pagination :deep(.el-pager li),
-.online-pagination :deep(.el-input__inner) {
-  color: #344054;
-}
-
-.online-pagination :deep(.el-pager li.is-active) {
-  color: #fff;
-  background: #2563eb;
-}
-
 @media (max-width: 980px) {
   .page-hero {
     flex-direction: column;
@@ -449,10 +404,6 @@ onMounted(() => {
 }
 
 @media (max-width: 768px) {
-  .online-monitor-page {
-    --panel-max-width: calc(100% - 20px);
-  }
-
   .page-title {
     font-size: 24px;
   }

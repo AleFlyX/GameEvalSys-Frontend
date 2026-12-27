@@ -37,9 +37,4 @@ defineOptions({
   background: var(--bg-secondary);
   padding: 24px;
 }
-
-html[data-theme="dark"] .placeholder-panel {
-  border-color: rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.02);
-}
 </style>

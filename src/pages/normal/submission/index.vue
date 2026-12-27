@@ -894,7 +894,7 @@ onMounted(loadProjects);
 .submission-page {
   min-height: 100%;
   padding: 24px;
-  background: var(--bg-page, #f5f7fa);
+  background: var(--bg-primary);
 }
 
 .page-header {
@@ -909,12 +909,12 @@ onMounted(loadProjects);
   margin: 0 0 8px;
   font-size: 28px;
   line-height: 1.2;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .page-header p {
   margin: 0;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   max-width: 720px;
 }
 
@@ -928,7 +928,7 @@ onMounted(loadProjects);
 .form-card,
 .score-card,
 .history-section {
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
 }
 
 .selector-row {
@@ -947,7 +947,7 @@ onMounted(loadProjects);
   margin-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .selector-meta {
@@ -955,7 +955,7 @@ onMounted(loadProjects);
   flex-direction: column;
   gap: 8px;
   min-width: 220px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -965,9 +965,9 @@ onMounted(loadProjects);
 
 .empty-section {
   padding: 36px 0;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   border-radius: 12px;
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
 }
 
 .card-header {
@@ -980,7 +980,7 @@ onMounted(loadProjects);
 .card-subtitle {
   margin: 6px 0 0;
   font-size: 13px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .submission-form {
@@ -1016,20 +1016,20 @@ onMounted(loadProjects);
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text);
 }
 
 .label-hint {
   font-size: 12px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .upload-zone {
   min-height: 140px;
   padding: 20px;
-  border: 1px dashed var(--border, #d1d5db);
+  border: 1px dashed var(--border);
   border-radius: 12px;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   transition: border-color 0.2s ease, background-color 0.2s ease;
   cursor: pointer;
   display: flex;
@@ -1038,19 +1038,19 @@ onMounted(loadProjects);
 
 .upload-zone.is-dragover {
   border-color: var(--el-color-primary);
-  background: rgba(64, 158, 255, 0.05);
+  background: var(--primary-light);
 }
 
 .upload-zone.is-done {
   border-style: solid;
-  border-color: #67c23a;
-  background: rgba(103, 194, 58, 0.04);
+  border-color: var(--success);
+  background: var(--success-light);
 }
 
 .upload-zone.is-error {
   border-style: solid;
-  border-color: #f56c6c;
-  background: rgba(245, 108, 108, 0.04);
+  border-color: var(--danger);
+  background: var(--danger-light);
 }
 
 .upload-zone.is-disabled {
@@ -1074,7 +1074,7 @@ onMounted(loadProjects);
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -1100,11 +1100,11 @@ onMounted(loadProjects);
 }
 
 .file-icon.success {
-  color: #67c23a;
+  color: var(--success);
 }
 
 .file-icon.error {
-  color: #f56c6c;
+  color: var(--danger);
 }
 
 .file-name {
@@ -1116,7 +1116,7 @@ onMounted(loadProjects);
 }
 
 .error-text {
-  color: #f56c6c;
+  color: var(--danger);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1124,7 +1124,7 @@ onMounted(loadProjects);
 .progress-text {
   margin-top: 8px;
   display: inline-block;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -1137,7 +1137,7 @@ onMounted(loadProjects);
 }
 
 .submit-note {
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1157,23 +1157,23 @@ onMounted(loadProjects);
 }
 
 .score-name {
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .score-summary {
   font-size: 14px;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
 
 .score-comment {
   margin: 16px 0 0;
-  color: var(--text, #1f2937);
+  color: var(--text);
   line-height: 1.6;
 }
 
 .history-section {
   border-radius: 12px;
-  background: var(--card-bg, #fff);
+  background: var(--card-bg);
   padding: 24px;
 }
 
@@ -1192,7 +1192,7 @@ onMounted(loadProjects);
 
 .section-header p {
   margin: 0;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1203,7 +1203,7 @@ onMounted(loadProjects);
 }
 
 .history-item {
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -1228,7 +1228,7 @@ onMounted(loadProjects);
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1242,12 +1242,12 @@ onMounted(loadProjects);
 .history-comment {
   overflow-wrap: anywhere;
   margin: 10px 0 0;
-  color: var(--text, #1f2937);
+  color: var(--text);
   line-height: 1.6;
 }
 
 .history-comment {
-  color: var(--text-secondary, #4b5563);
+  color: var(--text-secondary);
 }
 
 .history-actions {

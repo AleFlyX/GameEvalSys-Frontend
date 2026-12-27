@@ -69,9 +69,9 @@ const JumpToScoring = (target) => {
 .task-empty {
   padding: 28px 12px;
   text-align: center;
-  color: #8a97aa;
+  color: var(--text-secondary);
   font-size: 13px;
-  border: 1px dashed #dce6f4;
+  border: 1px dashed var(--border);
   border-radius: 12px;
 }
 
@@ -86,7 +86,7 @@ const JumpToScoring = (target) => {
   height: 8px;
   margin-top: 6px;
   border-radius: 50%;
-  background: #409eff;
+  background: var(--el-color-primary);
 }
 
 .task-content {
@@ -97,12 +97,12 @@ const JumpToScoring = (target) => {
 .task-name {
   margin: 0;
   font-size: 13px;
-  color: #1f2f46;
+  color: var(--text);
 }
 
 .task-deadline {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #7d8da2;
+  color: var(--text-secondary);
 }
 </style>

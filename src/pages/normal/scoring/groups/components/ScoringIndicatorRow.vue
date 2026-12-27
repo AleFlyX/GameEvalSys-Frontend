@@ -22,14 +22,14 @@ defineProps({
   gap: 16px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e5ebf3;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
   transition: all 0.2s ease;
 }
 
 .detail-item:hover {
-  background: #f0f4fa;
-  border-color: #d8e1f0;
+  background: var(--bg-hover);
+  border-color: var(--input-border-hover);
 }
 
 .indicator-meta {
@@ -43,13 +43,13 @@ defineProps({
 .indicator-meta label {
   font-weight: 600;
   font-size: 15px;
-  color: #1f2a44;
+  color: var(--text);
   line-height: 1.3;
 }
 
 .score-range {
   font-size: 12px;
-  color: #8a97aa;
+  color: var(--text-secondary);
   line-height: 1.4;
 }
 
@@ -58,8 +58,8 @@ defineProps({
   min-width: 80px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(47, 107, 255, 0.1);
-  color: var(--primary, #2f6bff);
+  background: var(--primary-light);
+  color: var(--link-primary);
   font-weight: 700;
   font-size: 17px;
   text-align: center;
@@ -69,7 +69,7 @@ defineProps({
 @media (max-width: 768px) {
   .detail-item {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 12px;
   }
 

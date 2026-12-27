@@ -2,7 +2,7 @@
   <Transition name="modal">
     <div v-if="visible" class="modal-mask" :style="{ zIndex: maskZIndex }" @mousedown="handleMaskMousedown"
       @mouseup="handleMaskMouseup" @mouseleave="resetMaskState">
-      <div v-if="visible" ref="modalContentRef" class="base-modal" :class="{ 'dark-modal': isDarkMode }"
+      <div v-if="visible" ref="modalContentRef" class="base-modal"
         :style="modalContentStyles" @click.stop>
         <button v-if="showDefaultClose" type="button" class="default-close" aria-label="关闭弹窗" @click="closeModal">
           ×
@@ -23,10 +23,6 @@ defineOptions({
 
 const props = defineProps({
   visible: {
-    type: Boolean,
-    default: false
-  },
-  darkMode: {
     type: Boolean,
     default: false
   },
@@ -129,8 +125,6 @@ const modalContentStyles = computed(() => ({
   maxHeight: props.height ? props.height : normalizeSize(props.maxHeight, '90vh'),
   zIndex: zIndexMap[props.contentZindex]?.content || zIndexMap.normal.content,
 }));
-
-const isDarkMode = computed(() => props.darkMode);
 </script>
 
 <style scoped>
@@ -154,8 +148,7 @@ const isDarkMode = computed(() => props.darkMode);
   display: flex;
   align-items: center;
   justify-content: center;
-  background:
-    linear-gradient(180deg, rgba(15, 23, 42, 0.42), rgba(15, 23, 42, 0.54));
+  background: var(--mask-bg);
   backdrop-filter: blur(8px);
   transition: opacity 0.28s ease;
 }
@@ -167,23 +160,10 @@ const isDarkMode = computed(() => props.darkMode);
   width: auto;
   overflow: hidden;
   border-radius: 24px;
-  border: 1px solid var(--border, rgba(223, 231, 243, 0.95));
-  background: var(--card-bg, rgba(255, 255, 255, 0.98));
-  box-shadow:
-    0 28px 60px rgba(15, 23, 42, 0.18),
-    0 8px 18px rgba(15, 23, 42, 0.08);
-}
-
-html[data-theme="dark"] .base-modal {
-  box-shadow:
-    0 28px 60px rgba(0, 0, 0, 0.4),
-    0 8px 18px rgba(0, 0, 0, 0.2);
-}
-
-.dark-modal {
-  border-color: rgba(86, 98, 120, 0.7);
-  background: rgba(33, 37, 46, 0.96);
-  color: #f7f9fc;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--card-shadow);
 }
 
 .default-close {
@@ -195,8 +175,8 @@ html[data-theme="dark"] .base-modal {
   height: 36px;
   border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--bg-secondary, rgba(148, 163, 184, 0.12));
-  color: var(--text-secondary, #64748b);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
@@ -204,18 +184,8 @@ html[data-theme="dark"] .base-modal {
 }
 
 .default-close:hover {
-  background: rgba(47, 107, 255, 0.12);
-  color: var(--primary, #2f6bff);
-}
-
-.dark-modal .default-close {
-  color: rgba(255, 255, 255, 0.84);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.dark-modal .default-close:hover {
-  background: rgba(80, 160, 255, 0.18);
-  color: #9ac2ff;
+  background: var(--primary-light);
+  color: var(--link-primary);
 }
 
 :deep(.operation) {
@@ -224,11 +194,7 @@ html[data-theme="dark"] .base-modal {
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  border-top: 1px solid var(--border, rgba(230, 236, 244, 0.88));
-}
-
-:deep(.dark-modal .operation) {
-  border-top-color: rgba(86, 98, 120, 0.4);
+  border-top: 1px solid var(--border);
 }
 
 .modal-enter-from,

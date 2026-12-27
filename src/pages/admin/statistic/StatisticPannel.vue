@@ -5,52 +5,15 @@
 
     <!-- 顶部核心指标卡片组 -->
     <div class="stat-cards-wrapper">
-      <!-- 卡片1：总项目数 -->
       <StatCard class="stat-card--metric" :label="`总项目数 ${loading ? '(加载中...)' : ''}`"
-        :value="platformStats.totalProjects.toString()" sub="累计提报项目" icon-bg="transparent" :icon-size="40"
-        :icon-radius="12">
-        <template #icon>
-          <div class="stat-icon indigo-icon">
-            <el-icon color="#6366f1" size="20">
-              <component :is="getElementIcon('ChatSquare')"></component>
-            </el-icon>
-          </div>
-        </template>
-        <template #head-extra>
-          <!-- <span class="growth-rate up">+Nan%</span> -->
-        </template>
-      </StatCard>
-
-      <!-- 卡片2：新增评分 -->
+        :value="platformStats.totalProjects.toString()" sub="累计提报项目" icon="ChatSquare"
+        icon-color="var(--accent-purple)" :icon-size="40" :icon-radius="12" />
       <StatCard class="stat-card--metric" :label="`新增评分 ${loading ? '(加载中...)' : ''}`"
-        :value="platformStats.totalScores.toString()" sub="本周新增评审" icon-bg="transparent" :icon-size="40"
-        :icon-radius="12">
-        <template #icon>
-          <div class="stat-icon emerald-icon">
-            <el-icon color="#10b981" size="20">
-              <component :is="getElementIcon('Star')"></component>
-            </el-icon>
-          </div>
-        </template>
-        <template #head-extra>
-          <!-- <span class="growth-rate up">+Nan%</span> -->
-        </template>
-      </StatCard>
-
-      <!-- 卡片3：平均项目得分 -->
-      <StatCard class="stat-card--metric" label="平均项目得分" :value="platformStats.averageScore.toFixed(2)" sub="满分由打分标准决定"
-        icon-bg="transparent" :icon-size="40" :icon-radius="12">
-        <template #icon>
-          <div class="stat-icon amber-icon">
-            <el-icon color="#f59e0b" size="20">
-              <component :is="getElementIcon('DataAnalysis')"></component>
-            </el-icon>
-          </div>
-        </template>
-        <template #head-extra>
-          <!-- <span class="growth-rate up">+Nan%</span> -->
-        </template>
-      </StatCard>
+        :value="platformStats.totalScores.toString()" sub="本周新增评审" icon="Star"
+        icon-color="var(--success)" icon-bg="var(--success-light)" :icon-size="40" :icon-radius="12" />
+      <StatCard class="stat-card--metric" label="平均项目得分" :value="platformStats.averageScore.toFixed(2)"
+        sub="满分由打分标准决定" icon="DataAnalysis" icon-color="var(--warning)" icon-bg="var(--warning-light)"
+        :icon-size="40" :icon-radius="12" />
     </div>
 
     <!-- 下方内容区 -->
@@ -115,11 +78,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick, onUnmounted } from 'vue'
+import { ref, onMounted, watch, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import StatCard from '@/components/common/data/StatCard.vue'
 import { getPlatformStatistics } from '@/api/statistic'
-import { getElementIcon } from '@/utils/elementIcons';
+import { useTheme } from '@/composables/useTheme'
+import { buildTrendsChartOption } from './trendsChartOption.js'
 // -------------------------- 1. 响应式数据定义 --------------------------
 // 图表 DOM 引用
 const trendsChartRef = ref(null)
@@ -140,121 +104,16 @@ const platformStats = ref({
 })
 
 const loading = ref(false)
-const themeToken = ref(0)
+const { effectiveTheme } = useTheme()
 
-const getThemeColor = (name, fallback) => {
-  if (typeof window === 'undefined') {
-    return fallback
-  }
-
-  const value = window.getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || fallback
+// Canvas 不会随 CSS 变量自动重绘，每次更新都读取当前主题的实际颜色。
+const renderTrendsChart = () => {
+  if (!trendsChart) return
+  const styles = window.getComputedStyle(document.documentElement)
+  trendsChart.setOption(buildTrendsChartOption(platformStats.value, styles))
 }
 
-// -------------------------- 2. 图表配置函数 --------------------------
-// 趋势图配置（响应式）
-const trendsChartOption = computed(() => {
-  themeToken.value
-
-  // 从API响应中获取日期，格式化为"月-日"
-  const dateList = platformStats.value.dates.map(date => {
-    const d = new Date(date)
-    return `${d.getMonth() + 1}-${d.getDate()}`
-  })
-
-  // 使用API返回的真实数据
-  const projectsData = platformStats.value.projectTrend
-  const scoresData = platformStats.value.scoreTrend
-
-  return {
-    grid: { left: '3%', right: '4%', bottom: '3%', top: '3%', containLabel: true },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: dateList,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: getThemeColor('--text-disabled', '#9ca3af'), fontSize: 10 }
-    },
-    yAxis: [
-      {
-        type: 'value',
-        name: '项目数',
-        position: 'left',
-        splitLine: { lineStyle: { color: getThemeColor('--border', '#f3f4f6') } },
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { color: getThemeColor('--text-disabled', '#9ca3af'), fontSize: 10 }
-      },
-      {
-        type: 'value',
-        name: '评分数',
-        position: 'right',
-        splitLine: { show: false },
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { color: getThemeColor('--text-disabled', '#9ca3af'), fontSize: 10 }
-      }
-    ],
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: getThemeColor('--card-bg', '#fff'),
-      borderColor: getThemeColor('--border', '#f3f4f6'),
-      borderWidth: 1,
-      textStyle: { color: getThemeColor('--text', '#1f2937') },
-      padding: [8, 12]
-    },
-    legend: {
-      data: ['项目数', '评分数'],
-      top: 10,
-      textStyle: { color: getThemeColor('--text-secondary', '#6b7280') }
-    },
-    series: [
-      {
-        name: '项目数',
-        data: projectsData,
-        type: 'line',
-        smooth: true,
-        yAxisIndex: 0,
-        symbol: 'circle',
-        symbolSize: 5,
-        itemStyle: { color: getThemeColor('--el-color-primary', '#6366f1') },
-        lineStyle: { width: 2, color: getThemeColor('--el-color-primary', '#6366f1') },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: `${getThemeColor('--el-color-primary', '#6366f1')}20` },
-              { offset: 1, color: `${getThemeColor('--el-color-primary', '#6366f1')}00` }
-            ]
-          }
-        }
-      },
-      {
-        name: '评分数',
-        data: scoresData,
-        type: 'line',
-        smooth: true,
-        yAxisIndex: 1,
-        symbol: 'circle',
-        symbolSize: 5,
-        itemStyle: { color: getThemeColor('--el-color-success', '#10b981') },
-        lineStyle: { width: 2, color: getThemeColor('--el-color-success', '#10b981') },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: `${getThemeColor('--el-color-success', '#10b981')}20` },
-              { offset: 1, color: `${getThemeColor('--el-color-success', '#10b981')}00` }
-            ]
-          }
-        }
-      }
-    ]
-  }
-})
+watch([platformStats, effectiveTheme], renderTrendsChart, { flush: 'post' })
 
 const ensureEcharts = async () => {
   if (echartsLib) {
@@ -283,7 +142,7 @@ const initCharts = async () => {
   // 初始化趋势图
   if (trendsChartRef.value) {
     trendsChart = echarts.init(trendsChartRef.value)
-    trendsChart.setOption(trendsChartOption.value)
+    renderTrendsChart()
   }
 }
 
@@ -291,20 +150,6 @@ const initCharts = async () => {
 const handleResize = () => {
   trendsChart && trendsChart.resize()
 }
-
-const syncThemeChart = () => {
-  themeToken.value += 1
-  if (trendsChart) {
-    trendsChart.setOption(trendsChartOption.value, true)
-  }
-}
-
-// 监听图表数据变化
-watch(trendsChartOption, () => {
-  if (trendsChart) {
-    trendsChart.setOption(trendsChartOption.value)
-  }
-})
 
 // ==================== 加载平台统计数据 ====================
 /**
@@ -344,26 +189,15 @@ const loadPlatformStatistics = async () => {
 }
 
 onMounted(() => {
-  nextTick(() => {
-    loadPlatformStatistics()
-    initCharts()
-    window.addEventListener('resize', handleResize)
-
-    const observer = new MutationObserver(syncThemeChart)
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme', 'class']
-    })
-
-    trendsChartRef.value?.__themeObserver && trendsChartRef.value.__themeObserver.disconnect?.()
-    trendsChartRef.value.__themeObserver = observer
-  })
+  loadPlatformStatistics()
+  initCharts()
+  window.addEventListener('resize', handleResize)
 })
 
-// 清理事件监听
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
-  trendsChartRef.value?.__themeObserver?.disconnect?.()
+  trendsChart?.dispose()
+  trendsChart = null
 })
 </script>
 
@@ -372,7 +206,6 @@ onUnmounted(() => {
 .home-container {
   /* min-height: 100vh; */
   /* overflow-y: scroll; */
-  /* background-color: #f9fafb; */
   padding: 32px 24px;
   background: var(--bg-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -409,51 +242,6 @@ onUnmounted(() => {
   }
 }
 
-/* 将原有的 .stat-icon 及相关颜色类替换为以下代码 */
-.stat-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  /* 减轻内陷效果：减小阴影偏移、模糊半径和透明度 */
-  box-shadow:
-    inset 1px 1px 3px rgba(0, 0, 0, 0.08),
-    inset -1px -1px 3px rgba(255, 255, 255, 0.6);
-}
-
-/* 颜色类：背景渐变过渡也更柔和 */
-.indigo-icon {
-  background: linear-gradient(145deg, #cbd3ff, #e6edff);
-}
-
-.emerald-icon {
-  background: linear-gradient(145deg, #c0f5dd, #d1fae5);
-}
-
-.amber-icon {
-  background: linear-gradient(145deg, #fef0b5, #fef3c7);
-}
-
-.rose-icon {
-  background: linear-gradient(145deg, #ffd9de, #ffe4e6);
-}
-
-.growth-rate {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.growth-rate.up {
-  color: #10b981;
-}
-
-.growth-rate.down {
-  color: #f43f5e;
-}
-
 /* -------------------------- 下方主内容区 -------------------------- */
 .main-content-wrapper {
   max-width: 1200px;
@@ -474,7 +262,7 @@ onUnmounted(() => {
   background: var(--card-bg);
   border-radius: 16px;
   border: 1px solid var(--border);
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-sm);
   padding: 24px;
 }
 
@@ -520,13 +308,13 @@ onUnmounted(() => {
   background: var(--card-bg);
   border-radius: 16px;
   border: 1px solid var(--border);
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-sm);
   padding: 24px;
   transition: all 0.3s ease;
 }
 
 .summary-card:hover {
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
 
@@ -610,11 +398,11 @@ onUnmounted(() => {
 }
 
 .emerald-bg {
-  background-color: rgba(16, 185, 129, 0.12);
+  background-color: var(--success-light);
 }
 
 .indigo-bg {
-  background-color: rgba(99, 102, 241, 0.12);
+  background-color: color-mix(in srgb, var(--accent-purple) 12%, var(--surface));
 }
 
 /* 列表样式 */
@@ -632,7 +420,7 @@ onUnmounted(() => {
 .suggestion-item {
   display: flex;
   gap: 12px;
-  color: #4b5563;
+  color: var(--text-secondary);
   font-size: 0.9375rem;
   line-height: 1.6;
 }
@@ -641,12 +429,12 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: #9ca3af;
+  background-color: var(--text-disabled);
   margin-top: 8px;
   flex-shrink: 0;
 }
 
 .indigo-dot {
-  background-color: #6366f1;
+  background-color: var(--accent-purple);
 }
 </style>

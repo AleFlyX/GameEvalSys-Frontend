@@ -106,7 +106,7 @@
 
       <el-form-item label="启用状态" v-if="editMode">
         <el-switch v-model="formData.isEnabled" size="large"
-          style="--el-switch-on-color: #13ce66; --el-switch-off-color: #ff4949" inline-prompt active-text="启用"
+          style="--el-switch-on-color: var(--success-solid); --el-switch-off-color: var(--danger-solid)" inline-prompt active-text="启用"
           inactive-text="停用" />
       </el-form-item>
 

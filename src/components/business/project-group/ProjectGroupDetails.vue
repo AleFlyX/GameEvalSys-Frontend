@@ -63,14 +63,14 @@ const handleClose = () => {
   font-size: 22px;
   line-height: 1.35;
   font-weight: 700;
-  color: #1f2a44;
+  color: var(--text);
 }
 
 .dialog-title-wrap p {
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
-  color: #7b8798;
+  color: var(--text-secondary);
 }
 
 .detail-section {
@@ -87,14 +87,14 @@ const handleClose = () => {
   gap: 12px;
   padding: 16px 18px;
   border-radius: 16px;
-  background: linear-gradient(135deg, rgba(47, 107, 255, 0.08), rgba(32, 183, 199, 0.08));
-  border: 1px solid rgba(47, 107, 255, 0.12);
+  background: var(--primary-light);
+  border: 1px solid var(--border);
 }
 
 .summary-label {
   font-size: 13px;
   font-weight: 600;
-  color: #55637a;
+  color: var(--text-secondary);
 }
 
 .detail-grid {
@@ -109,8 +109,8 @@ const handleClose = () => {
   align-items: flex-start;
   padding: 14px 16px;
   border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid #e5ebf3;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
 }
 
 .detail-item--block {
@@ -121,12 +121,12 @@ const handleClose = () => {
   flex: 0 0 auto;
   font-weight: 600;
   min-width: 100px;
-  color: #1f2a44;
+  color: var(--text);
 }
 
 .detail-item span {
   flex: 1;
-  color: #606266;
+  color: var(--text-secondary);
   word-break: break-all;
 }
 
