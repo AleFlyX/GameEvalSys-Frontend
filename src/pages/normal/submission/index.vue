@@ -365,7 +365,7 @@ import {
 } from '@/api/submission';
 import { prepareSubmission } from '@/domain/submissionFiles';
 import { downloadSubmissionFile } from '@/domain/submissionDownload';
-import { getSessionEpoch } from '@/domain/auth/session';
+import { trackSessionOwner } from '@/domain/auth/session';
 import { uploadPercent, useSubmissionUploadStore } from '@/stores/modules/submissionUploadStore';
 import { transferSubmissionFile } from './transferSubmissionFile';
 import { useMessage } from '@/composables/useMessage';
@@ -773,10 +773,14 @@ function selectProject(projectId) {
 async function loadProjects() {
   loadingProjects.value = true;
   projectLoadError.value = '';
-  const epoch = getSessionEpoch();
+  const session = trackSessionOwner();
   try {
     const response = await submissionApi.getMySubmissionProjects();
-    if (unmounted || epoch !== getSessionEpoch()) return;
+    if (unmounted) return;
+    if (!session.isCurrent()) {
+      projectLoadError.value = '登录会话已变化，请重新加载项目';
+      return;
+    }
     const { list } = extractList(response.data);
     projectOptions.value = list.map(normalizeSubmissionProject).filter(item => item.id != null)
       .map(item => ({ ...item, id: String(item.id) }));
@@ -786,6 +790,7 @@ async function loadProjects() {
     // 网络错误时保留会话内草稿，允许重试加载项目。
     projectLoadError.value = '项目加载失败，请重试';
   } finally {
+    session.dispose();
     loadingProjects.value = false;
   }
 }

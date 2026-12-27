@@ -1,6 +1,10 @@
 <template>
   <div ref="top" class="grading-page">
-    <template v-if="!activeId">
+    <section v-if="expired" class="list-sheet fallback" role="alert">
+      <p>登录会话已变化，请重新加载作业评分。</p>
+      <el-button @click="router.go(0)">重新加载</el-button>
+    </section>
+    <template v-else-if="!activeId">
       <header class="toolbar">
         <h1>作业评分</h1>
         <span class="muted">共 {{ total }} 份作业</span>
@@ -55,7 +59,8 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import { projectApi } from '@/api/project';
 import { normalizeSubmissionRecord, normalizeSubmissionScore, normalizeSubmissionStats, submissionApi } from '@/api/submission';
 import { isAiScorePending } from '@/domain/submissionAiScore';
-import { gradingStatuses } from '@/domain/submissionGrading';
+import { trackSessionOwner } from '@/domain/auth/session';
+import { gradingStatuses, nextProjectPage } from '@/domain/submissionGrading';
 import { useMessage } from '@/composables/useMessage';
 import GradingTable from './components/GradingTable.vue';
 import SubmissionGradingDetail from './components/SubmissionGradingDetail.vue';
@@ -85,6 +90,19 @@ const drafts = new Map();
 const draftKey = item => item.id + '/' + item.submitCount;
 let generation = 0;
 let timer;
+const expired = ref(false);
+function clearReview() {
+  invalidate();
+  drafts.clear();
+  projects.value = [];
+  stats.value = record.value = aiScore.value = null;
+  list.value = [];
+  expired.value = true;
+}
+const session = trackSessionOwner(clearReview);
+function current(version) {
+  return version === generation && session.isCurrent();
+}
 function invalidate() {
   clearTimeout(timer);
   return ++generation;
@@ -93,22 +111,22 @@ function poll(callback) {
   timer = setTimeout(callback, 4000);
 }
 async function loadList(background = false) {
-  if (activeId.value) return;
+  if (activeId.value || !session.isCurrent()) return;
   const version = invalidate();
   if (!background) {
     loading.value = true;
     failure.value = '';
     const projectId = filters.projectId || undefined;
     submissionApi.getGradingStats({ projectId }).then(({ data }) => {
-      if (version === generation) stats.value = normalizeSubmissionStats(data || {});
-    }).catch(() => { if (version === generation) stats.value = null; });
+      if (current(version)) stats.value = normalizeSubmissionStats(data || {});
+    }).catch(() => { if (current(version)) stats.value = null; });
   }
   try {
     const { data } = await submissionApi.getGradingSubmissionList({
       ...filters,
       projectId: filters.projectId || undefined, keyword: filters.keyword || undefined, status: filters.status || undefined,
     });
-    if (version !== generation) return;
+    if (!current(version)) return;
     list.value = (data?.list || data?.records || []).map(normalizeSubmissionRecord);
     total.value = Number(data?.total) || list.value.length;
     if (!list.value.length && filters.page > 1) {
@@ -117,36 +135,37 @@ async function loadList(background = false) {
     }
     if (list.value.some(row => isAiScorePending(row.aiSummary))) poll(() => loadList(true));
   } catch {
-    if (version !== generation) return;
+    if (!current(version)) return;
     failure.value = '未能加载作业列表，请稍后重试。';
     list.value = [];
     total.value = 0;
   } finally {
-    if (version === generation) loading.value = false;
+    if (current(version)) loading.value = false;
   }
 }
 
 async function loadAi() {
   const id = activeId.value;
-  if (!id || !record.value) return;
+  if (!id || !record.value || !session.isCurrent()) return;
   const version = invalidate();
   aiLoading.value = !aiScore.value;
   aiFailed.value = false;
   try {
     const { data } = await submissionApi.getSubmissionAiScore(id);
-    if (version !== generation) return;
+    if (!current(version)) return;
     aiScore.value = data ? normalizeSubmissionScore(data) : null;
     if (isAiScorePending(aiScore.value)) poll(loadAi);
   } catch {
-    if (version !== generation) return;
+    if (!current(version)) return;
     aiScore.value = null;
     aiFailed.value = true;
   } finally {
-    if (version === generation) aiLoading.value = false;
+    if (current(version)) aiLoading.value = false;
   }
 }
 
 async function loadDetail() {
+  if (!session.isCurrent()) return;
   const version = invalidate();
   failure.value = '';
   loading.value = false;
@@ -158,7 +177,7 @@ async function loadDetail() {
   }
   try {
     const { data } = await submissionApi.getSubmissionDetail(activeId.value);
-    if (version !== generation) return;
+    if (!current(version)) return;
     if (!data || String(data.id) !== activeId.value) {
       failure.value = '未找到该提交。';
       return;
@@ -166,7 +185,7 @@ async function loadDetail() {
     record.value = normalizeSubmissionRecord(data);
     await loadAi();
   } catch {
-    if (version === generation) failure.value = '作业不存在或暂时无法查看，请检查访问权限。';
+    if (current(version)) failure.value = '作业不存在或暂时无法查看，请检查访问权限。';
   }
 }
 
@@ -202,12 +221,12 @@ function back() {
 }
 
 async function save(action, payload) {
-  if (saving.value || !record.value) return;
+  if (saving.value || !record.value || !session.isCurrent()) return;
   const target = record.value;
   saving.value = action;
   try {
     const { data } = await submissionApi.getSubmissionDetail(target.id);
-    if (record.value !== target) return;
+    if (!session.isCurrent() || record.value !== target) return;
     if (data?.submitCount !== target.submitCount) {
       message.warning('学生已重新提交，请重新审阅本次作业。');
       await loadDetail();
@@ -215,7 +234,8 @@ async function save(action, payload) {
     }
     const draft = action === 'draft';
     const send = draft ? submissionApi.submitSubmissionScore : submissionApi.finalizeSubmissionScore;
-    await send(target.id, payload);
+    await send(target.id, payload, session.isCurrent);
+    if (!session.isCurrent()) return;
     if (draft) drafts.set(draftKey(target), payload);
     else drafts.delete(draftKey(target));
     if (record.value !== target) return;
@@ -238,10 +258,26 @@ watch(activeId, async id => {
   await nextTick();
   top.value?.scrollIntoView({ block: 'start' });
 }, { immediate: true });
-projectApi.getAuthorizedProjectList({ page: 1, size: 100 }).then(({ data }) => {
-  projects.value = data?.list || [];
-}).catch(() => { projects.value = []; });
-onUnmounted(invalidate);
+async function loadProjects() {
+  let query = nextProjectPage(0, Infinity);
+  try {
+    while (query && session.isCurrent()) {
+      const { data } = await projectApi.getAuthorizedProjectList(query);
+      if (!session.isCurrent()) return;
+      const rows = data?.list || [];
+      projects.value.push(...rows);
+      if (rows.length < query.size) break;
+      query = nextProjectPage(projects.value.length, Number(data.total) || 0);
+    }
+  } catch {
+    if (session.isCurrent()) message.warning('部分项目未能加载，请刷新后重试。');
+  }
+}
+loadProjects();
+onUnmounted(() => {
+  session.dispose();
+  clearReview();
+});
 </script>
 
 <style scoped>

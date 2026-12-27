@@ -43,3 +43,8 @@ export const gradingStatuses = [
 
 export const gradingStatus = (value) =>
   gradingStatuses.find(status => status.key === value) || { label: '未知', type: 'info' };
+
+export function nextProjectPage(loaded, total) {
+  const size = 200;
+  return loaded >= total ? null : { page: Math.floor(loaded / size) + 1, size };
+}

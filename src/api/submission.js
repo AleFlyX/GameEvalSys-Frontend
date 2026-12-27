@@ -351,12 +351,12 @@ export const getSubmissionAiScore = (submissionId) => {
   return service.get(`/submissions/${submissionId}/ai-score`);
 };
 
-export const submitSubmissionScore = (submissionId, params) => {
-  return service.post(`/submissions/${submissionId}/score`, params);
+export const submitSubmissionScore = (submissionId, params, isSessionCurrent) => {
+  return service.post(`/submissions/${submissionId}/score`, params, { isSessionCurrent });
 };
 
-export const finalizeSubmissionScore = (submissionId, params = {}) => {
-  return service.put(`/submissions/${submissionId}/score/finalize`, params);
+export const finalizeSubmissionScore = (submissionId, params = {}, isSessionCurrent) => {
+  return service.put(`/submissions/${submissionId}/score/finalize`, params, { isSessionCurrent });
 };
 
 export const returnSubmission = (submissionId, params) => {
