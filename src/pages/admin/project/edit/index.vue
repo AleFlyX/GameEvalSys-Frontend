@@ -8,7 +8,7 @@
       <BackButton :custom-handler="handleGoBack" :disabled="peerRosterSaving" class="project-edit-back-btn" />
       <div class="project-edit-header">
         <h2>编辑项目: {{ projectName }}</h2>
-        <p class="subtitle">填写项目基本信息、小组分配和评审团配置</p>
+        <p class="subtitle">设置项目信息、小组分配、评审团和作业提交规则</p>
       </div>
     </div>
 
@@ -149,16 +149,7 @@ const initialFormData = () => ({
   // reviewerGroupIds: [],
   isEnabled: true,
   status: 'not_started',
-  allowSubmission: false,
-  submissionStartDate: null,
-  submissionEndDate: null,
-  submissionFileTypes: [],
-  submissionPptTypes: [],
-  submissionMaxSize: null,
-  submissionPptMaxSize: null,
-  submissionRequired: false,
-  enableAiScoring: false,
-  enableResubmit: true
+  ...normalizeProjectSubmissionConfig(),
 });
 const formData = reactive(initialFormData());
 
@@ -200,22 +191,6 @@ const buildBasicInfoSnapshot = (data) => ([
   data.isEnabled
 ]);
 
-const buildSubmissionConfigSnapshot = (data) => {
-  const normalized = normalizeProjectSubmissionConfig(data);
-  return [
-    normalized.allowSubmission,
-    normalized.submissionStartDate,
-    normalized.submissionEndDate,
-    normalized.submissionFileTypes.join(','),
-    normalized.submissionPptTypes.join(','),
-    normalized.submissionMaxSize,
-    normalized.submissionPptMaxSize,
-    normalized.submissionRequired,
-    normalized.enableAiScoring,
-    normalized.enableResubmit,
-  ];
-};
-
 /**
  * 根据变更的数据构造发送到后端的DTO
  * @param {Object} data
@@ -226,10 +201,8 @@ const buildEditedData = (data) => {
     return;
   }
 
-  const payload = {
-    ...data,
-    ...buildSubmissionConfigPayload(data),
-  };
+  const submissionConfig = buildSubmissionConfigPayload(data);
+  const payload = { ...data, ...submissionConfig };
 
   delete payload.standardId;
 
@@ -240,16 +213,7 @@ const buildEditedData = (data) => {
     delete payload.scorerIds;
   }
   if (!isDataAdjusted.submissionConfigChanged) {
-    delete payload.allowSubmission;
-    delete payload.submissionStartDate;
-    delete payload.submissionEndDate;
-    delete payload.submissionFileTypes;
-    delete payload.submissionPptTypes;
-    delete payload.submissionMaxSize;
-    delete payload.submissionPptMaxSize;
-    delete payload.submissionRequired;
-    delete payload.enableAiScoring;
-    delete payload.enableResubmit;
+    for (const key of Object.keys(submissionConfig)) delete payload[key];
   }
 
   return payload;
@@ -413,7 +377,7 @@ watch(
     const unwatchBasicInfo = watch(buildBasicInfoSnapshot.bind(null, formData), () => {
       isDataAdjusted.basicInfoChanged = true;
     });
-    const unwatchSubmissionConfig = watch(buildSubmissionConfigSnapshot.bind(null, formData), () => {
+    const unwatchSubmissionConfig = watch(() => buildSubmissionConfigPayload(formData), () => {
       isDataAdjusted.submissionConfigChanged = true;
     });
     unWatch = () => {

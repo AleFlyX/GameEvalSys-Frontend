@@ -26,6 +26,11 @@
           <span>{{ selectedProject?.description || '暂无描述' }}</span>
         </div>
 
+        <div v-if="submissionConfig.allowSubmission" class="detail-item detail-item--block">
+          <label>作业提交</label>
+          <span>项目文件必交，答辩材料{{ SUBMISSION_PPT_MODE_LABELS[submissionConfig.submissionPptMode] }}</span>
+        </div>
+
         <div class="detail-grid">
           <div class="detail-item">
             <label>开始日期:</label>
@@ -45,6 +50,8 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
+import { normalizeProjectSubmissionConfig, SUBMISSION_PPT_MODE_LABELS } from '@/utils/submission';
 import MyBtn from '@/components/common/form/MyBtn.vue';
 import BaseDialogModal from '@/components/common/modal/BaseDialogModal.vue';
 
@@ -52,12 +59,14 @@ defineOptions({
   name: 'ProjectDetailModal'
 });
 
-defineProps({
+const props = defineProps({
   selectedProject: {
     type: Object,
     default: () => ({})
   }
 });
+
+const submissionConfig = computed(() => normalizeProjectSubmissionConfig(props.selectedProject));
 
 const statusMap = {
   not_started: 'info',

@@ -3,7 +3,7 @@
     <el-alert
       title="提交规则"
       type="info"
-      description="开启后，学生端会按这里的提交窗口、文件类型和大小限制展示表单与校验。"
+      description="提交作业时必须上传项目文件。答辩材料可单独设置为必交、选交或不收取。"
       :closable="false"
       show-icon
     />
@@ -13,12 +13,12 @@
         <el-switch v-model="formData.allowSubmission" inline-prompt active-text="开启" inactive-text="关闭" />
       </el-form-item>
 
-      <el-form-item label="提交是否必填" prop="submissionRequired">
+      <el-form-item label="作业是否必交" prop="submissionRequired">
         <el-switch
           v-model="formData.submissionRequired"
           :disabled="!formData.allowSubmission"
           inline-prompt
-          active-text="必填"
+          active-text="必交"
           inactive-text="可选"
         />
       </el-form-item>
@@ -69,18 +69,26 @@
         />
       </el-form-item>
 
+      <el-form-item label="答辩材料" prop="submissionPptMode">
+        <el-radio-group v-model="formData.submissionPptMode" :disabled="!formData.allowSubmission">
+          <el-radio-button v-for="(label, mode) in SUBMISSION_PPT_MODE_LABELS" :key="mode" :value="mode">
+            {{ label }}
+          </el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+
       <div class="config-grid">
         <el-form-item label="项目文件类型" prop="submissionFileTypes">
           <el-checkbox-group v-model="formData.submissionFileTypes" :disabled="!formData.allowSubmission">
-            <el-checkbox v-for="type in projectFileTypeOptions" :key="type" :label="type">
+            <el-checkbox v-for="type in projectFileTypeOptions" :key="type" :value="type">
               .{{ type }}
             </el-checkbox>
           </el-checkbox-group>
         </el-form-item>
 
-        <el-form-item label="答辩文件类型" prop="submissionPptTypes">
+        <el-form-item v-if="formData.submissionPptMode !== 'DISABLED'" label="答辩文件类型" prop="submissionPptTypes">
           <el-checkbox-group v-model="formData.submissionPptTypes" :disabled="!formData.allowSubmission">
-            <el-checkbox v-for="type in pptFileTypeOptions" :key="type" :label="type">
+            <el-checkbox v-for="type in pptFileTypeOptions" :key="type" :value="type">
               .{{ type }}
             </el-checkbox>
           </el-checkbox-group>
@@ -101,7 +109,7 @@
           </div>
         </el-form-item>
 
-        <el-form-item label="答辩文件上限" prop="submissionPptMaxSize">
+        <el-form-item v-if="formData.submissionPptMode !== 'DISABLED'" label="答辩文件上限" prop="submissionPptMaxSize">
           <div class="size-row">
             <el-input-number
               v-model="pptFileLimitMb"
@@ -125,7 +133,7 @@ import {
   DEFAULT_PROJECT_FILE_TYPES,
   DEFAULT_PPT_FILE_MAX_SIZE,
   DEFAULT_PPT_FILE_TYPES,
-  normalizeProjectSubmissionConfig,
+  SUBMISSION_PPT_MODE_LABELS,
 } from '@/utils/submission';
 
 const props = defineProps({
@@ -139,12 +147,6 @@ const formRef = ref(null);
 const formData = props.data;
 const projectFileTypeOptions = DEFAULT_PROJECT_FILE_TYPES;
 const pptFileTypeOptions = DEFAULT_PPT_FILE_TYPES;
-
-const ensureDefaults = () => {
-  Object.assign(formData, normalizeProjectSubmissionConfig(formData));
-};
-
-ensureDefaults();
 
 const projectFileLimitMb = computed({
   get: () => Math.round((Number(formData.submissionMaxSize) || DEFAULT_PROJECT_FILE_MAX_SIZE) / 1024 / 1024),
@@ -242,7 +244,7 @@ defineExpose({
 
 .config-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
   gap: 16px;
 }
 
