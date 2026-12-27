@@ -417,10 +417,11 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ### 8.1 前端上传
 
-- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩 PPT 的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 计算文件/分片哈希。
+- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩材料的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 计算文件/分片哈希。
 - 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 0 })`，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
 - 上传接口封装：`createUploadSession`（`POST /session`）、`checkUploadedChunks`（`GET /check`，参数 `uploadId/projectId/fileType`）、`uploadSubmissionChunk`（`POST /chunk`）、`uploadSubmissionDirect`（`POST /direct`）、`mergeSubmissionChunks`（`POST /merge`）。直传/合并返回的文件对象经 `normalizeUploadedSubmissionFile` 归一化，包含 `filePath`、`fileHash`、`size`、`receipt`（`fileReceipt`）、`receiptExpiresAt` 等字段。
-- 业务提交：两个文件上传完成后，前端调用 Java 后端 `POST /submissions`（`src/api/submission.js` 的 `submissionApi`，经主 `service`）登记业务记录，并携带 `fileReceipt`/`pptReceipt`；查询/打分/返回等接口也在 `submission.js` 中通过主 `service` 调用。
+- 项目新增和编辑共用作业配置。项目文件必交，答辩材料由项目的 `submissionPptMode` 控制，取值为 `REQUIRED`（必交，兼容旧项目）、`OPTIONAL`（选交）或 `DISABLED`（不收取）。`submissionRequired` 仍表示作业是否必交。
+- `src/domain/submissionFiles.js` 按本次已完成的上传生成 `POST /submissions` 请求。项目文件必须带 `fileReceipt`。选交且已选择材料时须上传成功并携带 `pptReceipt`，也可移除后提交。选交未附或不收取时省略全部 `ppt*` 字段，覆盖提交不会沿用历史答辩材料。
 - 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，达到阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
 
 ### 8.2 `upload-bff/` 服务

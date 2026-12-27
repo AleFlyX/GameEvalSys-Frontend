@@ -8,7 +8,9 @@
         <el-tag :type="statusTagType(record.status)">{{ statusLabel(record.status) }}</el-tag>
       </el-descriptions-item>
       <el-descriptions-item label="项目文件">{{ record.fileOriginalName || record.filePath || '-' }}</el-descriptions-item>
-      <el-descriptions-item label="答辩文件">{{ record.pptOriginalName || record.pptPath || '-' }}</el-descriptions-item>
+      <el-descriptions-item v-if="record.pptOriginalName || record.pptPath" label="答辩材料">
+        {{ record.pptOriginalName || record.pptPath }}
+      </el-descriptions-item>
       <el-descriptions-item label="最终分">{{ scoreLabel }}</el-descriptions-item>
       <el-descriptions-item label="教师评语">{{ record.reviewComment || '-' }}</el-descriptions-item>
       <el-descriptions-item label="项目描述">{{ record.description || '-' }}</el-descriptions-item>

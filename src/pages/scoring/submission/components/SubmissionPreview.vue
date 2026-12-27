@@ -5,9 +5,9 @@
             <strong>{{ record.fileOriginalName || '未上传' }}</strong>
             <el-button v-if="record.filePath" text size="small" @click="openFile(record.filePath)">下载</el-button>
         </div>
-        <div class="file-line">
-            <span>答辩文件</span>
-            <strong>{{ record.pptOriginalName || '未上传' }}</strong>
+        <div v-if="record.pptOriginalName || record.pptPath" class="file-line">
+            <span>答辩材料</span>
+            <strong>{{ record.pptOriginalName || '已上传' }}</strong>
             <el-button v-if="record.pptPath" text size="small" @click="openFile(record.pptPath)">下载</el-button>
         </div>
     </div>
