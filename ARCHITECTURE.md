@@ -417,12 +417,16 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ### 8.1 前端上传
 
-- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩材料的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 计算文件/分片哈希。
-- 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 0 })`，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
+- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩材料的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 按分片计算整包和每片的 SHA-256。收到最终哈希后释放线程，无响应时回退到主线程逐片读取。
+- 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 300000 })`，支持取消请求，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
 - 上传接口封装：`createUploadSession`（`POST /session`）、`checkUploadedChunks`（`GET /check`，参数 `uploadId/projectId/fileType`）、`uploadSubmissionChunk`（`POST /chunk`）、`uploadSubmissionDirect`（`POST /direct`）、`mergeSubmissionChunks`（`POST /merge`）。直传/合并返回的文件对象经 `normalizeUploadedSubmissionFile` 归一化，包含 `filePath`、`fileHash`、`size`、`receipt`（`fileReceipt`）、`receiptExpiresAt` 等字段。
 - 项目新增和编辑共用作业配置。项目文件必交，答辩材料由项目的 `submissionPptMode` 控制，取值为 `REQUIRED`（必交，兼容旧项目）、`OPTIONAL`（选交）或 `DISABLED`（不收取）。`submissionRequired` 仍表示作业是否必交。
 - `src/domain/submissionFiles.js` 按本次已完成的上传生成 `POST /submissions` 请求。项目文件必须带 `fileReceipt`。选交且已选择材料时须上传成功并携带 `pptReceipt`，也可移除后提交。选交未附或不收取时省略全部 `ppt*` 字段，覆盖提交不会沿用历史答辩材料。
-- 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，达到阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
+- 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，超过阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
+
+同一标签页内，`submissionUploadStore` 按项目保留活跃传输和未提交回执。切换路由不会终止上传。取消任务、切换身份或退出会释放任务，回执到期后提示重试。文件和回执仅在内存中保留，刷新或关闭标签页后需重新选择文件。
+
+教师在 `/scoring/submissions` 查看批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`，不直接打开存储路径。
 
 ### 8.2 `upload-bff/` 服务
 
