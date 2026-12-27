@@ -3,6 +3,7 @@ import { getAiSettings, updateAiSettings } from "@/api/aiSettings";
 import { useMessage } from "@/composables/useMessage";
 import {
   AI_LEASE_TIMEOUT_BUFFER_SECONDS,
+  AI_RECOMMENDED_LIMITS,
   AI_SETTINGS_LIMITS,
   buildAiSettingsPayload,
   createAiSettingsForm,
@@ -11,6 +12,7 @@ import {
   getApiKeyStatus,
   getSettingsSourceLabel,
   normalizeAiSettings,
+  supportsFeatureLimits,
   validateAiSettings,
 } from "@/domain/aiSettings";
 
@@ -48,15 +50,20 @@ export function useAiSettings() {
   const apiKeyPlaceholder = computed(() =>
     saved.value?.apiKeyConfigured ? "留空保持当前 Key 不变" : "请输入 API Key",
   );
-  /** 当前表单超时时间对应的最小租约时长（超时 + 5 秒，且不少于 6 秒）。 */
-  const leaseMinSeconds = computed(() => {
-    const timeout = Number(form.timeoutSeconds);
+  const legacy = ref(false);
+  const previewingLimits = ref(false);
+
+  function leaseMinSeconds(feature) {
+    const timeout = Number(form[legacy.value ? "timeoutSeconds" : feature + "TimeoutSeconds"]);
     const base = Number.isFinite(timeout) ? Math.ceil(timeout) : 0;
-    return Math.max(
-      AI_SETTINGS_LIMITS.leaseSeconds.min,
-      base + AI_LEASE_TIMEOUT_BUFFER_SECONDS,
-    );
-  });
+    return Math.max(AI_SETTINGS_LIMITS.leaseSeconds.min, base + AI_LEASE_TIMEOUT_BUFFER_SECONDS);
+  }
+
+  function applyRecommendedLimits() {
+    if (legacy.value || loading.value || saving.value || !saved.value) return;
+    Object.assign(form, AI_RECOMMENDED_LIMITS);
+    previewingLimits.value = true;
+  }
 
   function clearFeedback() {
     fieldErrors.value = {};
@@ -66,6 +73,8 @@ export function useAiSettings() {
 
   function applySettings(data) {
     const normalized = normalizeAiSettings(data);
+    legacy.value = !supportsFeatureLimits(data);
+    previewingLimits.value = false;
     saved.value = normalized;
     // 重新加载/保存成功后以服务端结果回填表单；apiKey 输入被清空（服务端不会回显）。
     Object.assign(form, createAiSettingsForm(normalized));
@@ -141,13 +150,14 @@ export function useAiSettings() {
     if (saving.value || loading.value || !saved.value) return false;
     const validation = validateAiSettings(form, {
       apiKeyConfigured: saved.value.apiKeyConfigured === true,
+      legacy: legacy.value,
     });
     fieldErrors.value = validation.errors;
     validationMessages.value = validation.messages;
     actionError.value = "";
     if (!validation.valid) return false;
 
-    const payload = buildAiSettingsPayload(form);
+    const payload = buildAiSettingsPayload(form, { legacy: legacy.value });
     saving.value = true;
     try {
       const response = await updateAiSettings(payload);
@@ -213,6 +223,9 @@ export function useAiSettings() {
     apiKeyStatus,
     readiness,
     apiKeyPlaceholder,
+    legacy,
+    previewingLimits,
+    applyRecommendedLimits,
     leaseMinSeconds,
     loadSettings,
     saveSettings,

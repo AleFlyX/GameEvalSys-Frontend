@@ -12,6 +12,22 @@
  * 非预期的 apiKey 字段也会被丢弃。
  */
 
+/** 仅替换请求和处理上限，保留开关、预算、鉴权与队列配置。 */
+export const AI_RECOMMENDED_LIMITS = Object.freeze({
+  maxOutputTokens: 8192,
+  timeoutSeconds: 90,
+  rubricBriefMaxChars: 8000,
+  reviewMaxOutputTokens: 256,
+  reviewTimeoutSeconds: 30,
+  reportMaxOutputTokens: 512,
+  reportTimeoutSeconds: 30,
+  reportLeaseSeconds: 60,
+  submissionMaxOutputTokens: 8192,
+  submissionTimeoutSeconds: 120,
+  submissionMaterialMaxChars: 32000,
+  submissionLeaseSeconds: 150,
+});
+
 export const AI_SETTINGS_DEFAULTS = Object.freeze({
   source: "database",
   revision: 0,
@@ -34,15 +50,12 @@ export const AI_SETTINGS_DEFAULTS = Object.freeze({
   reportDailyTokens: 50000,
   submissionDailyTokens: 50000,
   requestsPerMinute: 4,
-  maxOutputTokens: 2048,
-  timeoutSeconds: 25,
+  ...AI_RECOMMENDED_LIMITS,
   reportWorkerEnabled: false,
   reportWorkers: 1,
-  reportLeaseSeconds: 60,
   reportQueueLimit: 100,
   submissionWorkerEnabled: false,
   submissionWorkers: 1,
-  submissionLeaseSeconds: 60,
   submissionQueueLimit: 100,
   submissionUploadDir: "",
 });
@@ -51,7 +64,13 @@ export const AI_SETTINGS_LIMITS = Object.freeze({
   tokenBudget: Object.freeze({ min: 0, max: 2_000_000_000 }),
   requestsPerMinute: Object.freeze({ min: 1, max: 1000 }),
   maxOutputTokens: Object.freeze({ min: 1, max: 32768 }),
-  timeoutSeconds: Object.freeze({ min: 1, max: 25 }),
+  timeoutSeconds: Object.freeze({ min: 1, max: 100 }),
+  legacyTimeoutSeconds: Object.freeze({ min: 1, max: 25 }),
+  reviewTimeoutSeconds: Object.freeze({ min: 1, max: 30 }),
+  reportTimeoutSeconds: Object.freeze({ min: 1, max: 300 }),
+  submissionTimeoutSeconds: Object.freeze({ min: 1, max: 300 }),
+  rubricBriefMaxChars: Object.freeze({ min: 20, max: 8000 }),
+  submissionMaterialMaxChars: Object.freeze({ min: 2000, max: 64000 }),
   workers: Object.freeze({ min: 1, max: 16 }),
   queueLimit: Object.freeze({ min: 1, max: 10000 }),
   leaseSeconds: Object.freeze({ min: 6, max: 600 }),
@@ -72,6 +91,8 @@ export const AI_API_KEY_PATTERN = /^[\x21-\x7e]{8,512}$/;
 export const AI_FEATURES = Object.freeze([
   Object.freeze({
     key: "rubric",
+    outputField: "maxOutputTokens",
+    timeoutField: "timeoutSeconds",
     label: "打分标准 AI 草稿与调整",
     shortLabel: "标准草稿/调整",
     switchField: "rubricEnabled",
@@ -84,6 +105,8 @@ export const AI_FEATURES = Object.freeze([
   }),
   Object.freeze({
     key: "review",
+    outputField: "reviewMaxOutputTokens",
+    timeoutField: "reviewTimeoutSeconds",
     label: "评审 AI 复核",
     shortLabel: "评审复核",
     switchField: "reviewEnabled",
@@ -96,6 +119,8 @@ export const AI_FEATURES = Object.freeze([
   }),
   Object.freeze({
     key: "report",
+    outputField: "reportMaxOutputTokens",
+    timeoutField: "reportTimeoutSeconds",
     label: "AI 统计报告",
     shortLabel: "统计报告",
     switchField: "reportEnabled",
@@ -108,6 +133,8 @@ export const AI_FEATURES = Object.freeze([
   }),
   Object.freeze({
     key: "submission",
+    outputField: "submissionMaxOutputTokens",
+    timeoutField: "submissionTimeoutSeconds",
     label: "作业 AI 参考评分",
     shortLabel: "作业参考评分",
     switchField: "submissionEnabled",
@@ -123,6 +150,28 @@ export const AI_FEATURES = Object.freeze([
 const FEATURE_BY_KEY = Object.freeze(
   Object.fromEntries(AI_FEATURES.map((feature) => [feature.key, feature])),
 );
+
+const BUSINESS_LIMIT_FIELDS = [
+  "reportMaxOutputTokens", "reportTimeoutSeconds",
+  "reviewMaxOutputTokens", "reviewTimeoutSeconds",
+  "submissionMaxOutputTokens", "submissionTimeoutSeconds",
+  "rubricBriefMaxChars", "submissionMaterialMaxChars",
+];
+
+export function supportsFeatureLimits(settings) {
+  return BUSINESS_LIMIT_FIELDS.every((field) => settings?.[field] != null);
+}
+
+function featureLimits(source) {
+  const values = {};
+  for (const field of BUSINESS_LIMIT_FIELDS) {
+    // 旧服务只提供共享的输出与超时，不能把推荐值误报为已保存值。
+    const fallback = field.endsWith("TimeoutSeconds") ? source.timeoutSeconds
+      : field.endsWith("MaxOutputTokens") ? source.maxOutputTokens : undefined;
+    values[field] = toNumber(source[field], toNumber(fallback, AI_SETTINGS_DEFAULTS[field]));
+  }
+  return values;
+}
 
 /** 可编辑表单字段（顺序与表单/校验提示一致）。 */
 export const AI_EDITABLE_FORM_FIELDS = Object.freeze([
@@ -141,6 +190,7 @@ export const AI_EDITABLE_FORM_FIELDS = Object.freeze([
   "requestsPerMinute",
   "maxOutputTokens",
   "timeoutSeconds",
+  ...BUSINESS_LIMIT_FIELDS,
   "reportWorkerEnabled",
   "reportWorkers",
   "reportLeaseSeconds",
@@ -197,16 +247,20 @@ const NUMBER_FIELD_SPECS = Object.freeze([
     label: "每分钟请求上限",
     ...AI_SETTINGS_LIMITS.requestsPerMinute,
   },
-  {
-    field: "maxOutputTokens",
-    label: "单次最大输出 Token",
-    ...AI_SETTINGS_LIMITS.maxOutputTokens,
-  },
-  {
-    field: "timeoutSeconds",
-    label: "请求超时时间（秒）",
-    ...AI_SETTINGS_LIMITS.timeoutSeconds,
-  },
+  ...AI_FEATURES.flatMap((feature) => [
+    {
+      field: feature.outputField,
+      label: feature.shortLabel + "单次最大输出 Token",
+      ...AI_SETTINGS_LIMITS.maxOutputTokens,
+    },
+    {
+      field: feature.timeoutField,
+      label: feature.shortLabel + "请求超时时间（秒）",
+      ...AI_SETTINGS_LIMITS[feature.timeoutField],
+    },
+  ]),
+  { field: "rubricBriefMaxChars", label: "课程简述字数上限", ...AI_SETTINGS_LIMITS.rubricBriefMaxChars },
+  { field: "submissionMaterialMaxChars", label: "作业材料字符上限", ...AI_SETTINGS_LIMITS.submissionMaterialMaxChars },
   {
     field: "reportWorkers",
     label: "报告任务 Worker 数量",
@@ -369,6 +423,7 @@ export function normalizeAiSettings(raw) {
     requestsPerMinute: toNumber(source.requestsPerMinute, defaults.requestsPerMinute),
     maxOutputTokens: toNumber(source.maxOutputTokens, defaults.maxOutputTokens),
     timeoutSeconds: toNumber(source.timeoutSeconds, defaults.timeoutSeconds),
+    ...featureLimits(source),
     reportWorkerEnabled: toBool(source.reportWorkerEnabled, defaults.reportWorkerEnabled),
     reportWorkers: toNumber(source.reportWorkers, defaults.reportWorkers),
     reportLeaseSeconds: toNumber(source.reportLeaseSeconds, defaults.reportLeaseSeconds),
@@ -403,31 +458,9 @@ export function normalizeAiSettings(raw) {
  */
 export function createAiSettingsForm(settings) {
   const normalized = normalizeAiSettings(settings);
-  return {
-    enabled: normalized.enabled,
-    rubricEnabled: normalized.rubricEnabled,
-    reviewEnabled: normalized.reviewEnabled,
-    reportEnabled: normalized.reportEnabled,
-    submissionEnabled: normalized.submissionEnabled,
-    endpoint: normalized.endpoint,
-    model: normalized.model,
-    apiKey: "",
-    dailyTokens: normalized.dailyTokens,
-    reviewDailyTokens: normalized.reviewDailyTokens,
-    reportDailyTokens: normalized.reportDailyTokens,
-    submissionDailyTokens: normalized.submissionDailyTokens,
-    requestsPerMinute: normalized.requestsPerMinute,
-    maxOutputTokens: normalized.maxOutputTokens,
-    timeoutSeconds: normalized.timeoutSeconds,
-    reportWorkerEnabled: normalized.reportWorkerEnabled,
-    reportWorkers: normalized.reportWorkers,
-    reportLeaseSeconds: normalized.reportLeaseSeconds,
-    reportQueueLimit: normalized.reportQueueLimit,
-    submissionWorkerEnabled: normalized.submissionWorkerEnabled,
-    submissionWorkers: normalized.submissionWorkers,
-    submissionLeaseSeconds: normalized.submissionLeaseSeconds,
-    submissionQueueLimit: normalized.submissionQueueLimit,
-  };
+  return Object.fromEntries(AI_EDITABLE_FORM_FIELDS.map((field) => [
+    field, field === "apiKey" ? "" : normalized[field],
+  ]));
 }
 
 /**
@@ -437,46 +470,12 @@ export function createAiSettingsForm(settings) {
  * @param {*} form
  * @returns {Object}
  */
-export function buildAiSettingsPayload(form) {
+export function buildAiSettingsPayload(form, { legacy = false } = {}) {
   const source = isPlainObject(form) ? form : {};
-  const defaults = AI_SETTINGS_DEFAULTS;
-  const payload = {
-    enabled: toBool(source.enabled, defaults.enabled),
-    rubricEnabled: toBool(source.rubricEnabled, defaults.rubricEnabled),
-    reviewEnabled: toBool(source.reviewEnabled, defaults.reviewEnabled),
-    reportEnabled: toBool(source.reportEnabled, defaults.reportEnabled),
-    submissionEnabled: toBool(source.submissionEnabled, defaults.submissionEnabled),
-    endpoint: trimText(source.endpoint),
-    model: trimText(source.model),
-    dailyTokens: toNumber(source.dailyTokens, defaults.dailyTokens),
-    reviewDailyTokens: toNumber(source.reviewDailyTokens, defaults.reviewDailyTokens),
-    reportDailyTokens: toNumber(source.reportDailyTokens, defaults.reportDailyTokens),
-    submissionDailyTokens: toNumber(
-      source.submissionDailyTokens,
-      defaults.submissionDailyTokens,
-    ),
-    requestsPerMinute: toNumber(source.requestsPerMinute, defaults.requestsPerMinute),
-    maxOutputTokens: toNumber(source.maxOutputTokens, defaults.maxOutputTokens),
-    timeoutSeconds: toNumber(source.timeoutSeconds, defaults.timeoutSeconds),
-    reportWorkerEnabled: toBool(source.reportWorkerEnabled, defaults.reportWorkerEnabled),
-    reportWorkers: toNumber(source.reportWorkers, defaults.reportWorkers),
-    reportLeaseSeconds: toNumber(source.reportLeaseSeconds, defaults.reportLeaseSeconds),
-    reportQueueLimit: toNumber(source.reportQueueLimit, defaults.reportQueueLimit),
-    submissionWorkerEnabled: toBool(
-      source.submissionWorkerEnabled,
-      defaults.submissionWorkerEnabled,
-    ),
-    submissionWorkers: toNumber(source.submissionWorkers, defaults.submissionWorkers),
-    submissionLeaseSeconds: toNumber(
-      source.submissionLeaseSeconds,
-      defaults.submissionLeaseSeconds,
-    ),
-    submissionQueueLimit: toNumber(
-      source.submissionQueueLimit,
-      defaults.submissionQueueLimit,
-    ),
-  };
-
+  const normalized = normalizeAiSettings(source);
+  const payload = Object.fromEntries(AI_EDITABLE_FORM_FIELDS
+    .filter((field) => field !== "apiKey" && !(legacy && BUSINESS_LIMIT_FIELDS.includes(field)))
+    .map((field) => [field, normalized[field]]));
   const apiKey = normalizeApiKeyInput(source.apiKey);
   if (apiKey) payload.apiKey = apiKey;
 
@@ -556,7 +555,11 @@ export function validateAiSettings(form, context = {}) {
   }
 
   const numericValues = {};
-  for (const spec of NUMBER_FIELD_SPECS) {
+  for (const raw of NUMBER_FIELD_SPECS) {
+    if (ctx.legacy && BUSINESS_LIMIT_FIELDS.includes(raw.field)) continue;
+    const spec = ctx.legacy && raw.field === "timeoutSeconds"
+      ? { ...raw, label: "请求超时时间（秒）", ...AI_SETTINGS_LIMITS.legacyTimeoutSeconds }
+      : raw;
     const value = toInteger(source[spec.field]);
     numericValues[spec.field] = value;
     if (value === null || value < spec.min || value > spec.max) {
@@ -571,8 +574,9 @@ export function validateAiSettings(form, context = {}) {
       }
     }
     if (spec.leaseOfFeatureKey && value !== null) {
-      const timeout = numericValues.timeoutSeconds;
-      const timeoutSpec = NUMBER_FIELD_SPECS.find((item) => item.field === "timeoutSeconds");
+      const field = FEATURE_BY_KEY[spec.leaseOfFeatureKey].timeoutField;
+      const timeout = numericValues[ctx.legacy ? "timeoutSeconds" : field];
+      const timeoutSpec = AI_SETTINGS_LIMITS[ctx.legacy ? "legacyTimeoutSeconds" : field];
       if (isWithinRange(timeout, timeoutSpec)) {
         const minLease = timeout + AI_LEASE_TIMEOUT_BUFFER_SECONDS;
         if (value < minLease) {
@@ -657,11 +661,12 @@ export function getSettingsSourceLabel(source) {
  */
 export function describeAiReadiness(settings) {
   const normalized = normalizeAiSettings(settings);
-  const timeout = normalized.timeoutSeconds;
-  const timeoutValid = isWithinRange(timeout, AI_SETTINGS_LIMITS.timeoutSeconds);
   const endpointMissing = !normalized.endpoint || !normalized.model;
 
   const features = AI_FEATURES.map((feature) => {
+    const timeout = normalized[feature.timeoutField];
+    const timeoutRange = AI_SETTINGS_LIMITS[feature.timeoutField];
+    const timeoutValid = isWithinRange(timeout, timeoutRange);
     const enabled = normalized[feature.switchField] === true;
     const ready = normalized.runtime[feature.runtimeField] === true;
     const budget = normalized[feature.budgetField];
@@ -675,7 +680,7 @@ export function describeAiReadiness(settings) {
       if (!(typeof budget === "number" && budget > 0)) {
         reasons.push("每日 Token 预算为 0 或无效");
       }
-      if (!timeoutValid) reasons.push("请求超时时间不在 1–25 秒范围内");
+      if (!timeoutValid) reasons.push(`请求超时时间不在 1–${timeoutRange.max} 秒范围内`);
       if (feature.workerEnabledField && normalized[feature.workerEnabledField] !== true) {
         reasons.push(`${feature.workerLabel}未开启`);
       }

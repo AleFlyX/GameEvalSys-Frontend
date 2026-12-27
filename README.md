@@ -17,6 +17,7 @@
 - 动态路由与菜单：业务路由由后端 `GET /auth/routes` 下发，前端通过 `src/router/routeMap.js` 的 `componentCode -> 组件` 白名单映射页面；菜单按身份缓存到 `menuTree:v2:<role>:<id>`（TTL 24h、版本 2、旧 `menuTree` 迁移一次），登出/会话失效时卸载已注入路由并清空缓存；后端不可用时用当前身份缓存回退
 - RBAC 权限控制：支持 `super_admin`、`admin`、`scorer`、`normal` 四类角色；路由按 `meta.roles` 与 `meta.permissionCodes`（any）/`permissionCodesAll`（all）校验，权限来自 `/auth/me` 水合的 profile，要求权限但用户权限为空时拒绝；前端仅做页面访问控制，后端仍是授权权威
 - 管理功能：用户管理、评审队伍管理、项目管理、项目受审队伍管理、打分标准管理、菜单管理（含 SQL 预览）、在线用户管理
+- 超级管理员可在「AI 配置」按业务设置输出 Token 上限和超时，分别限制课程简述和作业材料长度。「填入推荐值」只更新待保存表单中的限制与后台任务租约，保留密钥、开关及每日预算。保存前请核对报告与作业租约均至少比各自的超时长 5 秒。旧后端只显示共享输出上限和超时。
 - 业务功能：项目打分、打分标准/记录缓存、平台统计、项目统计、作业提交（大文件分片上传）
 - 缓存与诊断：`scoreStore`/`projectStore` 按会话身份隔离、登出/切换/多标签退出清理、失败不写坏缓存，请求在途期间身份变化后旧身份响应不得写入当前身份缓存；主 axios 实例携带 `X-Request-Id` 并在错误日志/提示中输出请求 ID；拦截器对旧身份请求的晚到 HTTP/网络/业务错误跳过通用提示（仍保留日志与 requestId，见 [docs/dev/app-cache.md](docs/dev/app-cache.md)、[docs/dev/request-id.md](docs/dev/request-id.md)）
 - 实验功能：Page Agent 默认关闭，仅受控环境通过 `VITE_ENABLE_PAGE_AGENT=true` + 合法端点开启（见 [docs/dev/page-agent.md](docs/dev/page-agent.md)）
