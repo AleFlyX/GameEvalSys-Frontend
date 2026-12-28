@@ -56,8 +56,8 @@ export const userApi = {
    * 获取当前用户动态路由树
    * @returns {Promise}
    */
-  getAuthRoutes: () => {
-    return service.get("/auth/routes");
+  getAuthRoutes: (isSessionCurrent) => {
+    return service.get("/auth/routes", { isSessionCurrent });
   },
 
   /**

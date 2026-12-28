@@ -122,6 +122,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
   - 通配 `/:pathMatch(.*)*` → `/404`。
 - 动态业务路由：`src/router/routeMap.js` 只维护 `componentCode → 组件懒加载函数` 白名单；`src/router/modules/testRoutes.js` 当前没有被 `router/index.js` 引入，测试组件实际通过 `routeMap` 在 `VITE_SHOW_TEST_ROUTES=true` 时注册。
 - `src/router/permission.js` 的注释明确了历史静态业务路由（`normalRoutes`/`adminRoutes`/`superAdminRoutes`）已移除，不再与后端形成双数据源。
+- 普通账号从首页进入后端注册的隐藏课堂互评路由 `/normal/peer-scoring/:projectId`。首页通过 `/projects/authorized` 读取开放的评分项目，旧菜单缺少路由时在当前会话内重新获取 `/auth/routes`。互评页用项目详情和 `/projects/{id}/groups` 确认可评范围，项目或会话变更时清空页面任务，评分由后端校验个人归属和可评范围。
 
 ### 5.2 后端路由节点契约
 

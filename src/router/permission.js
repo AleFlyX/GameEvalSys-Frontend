@@ -381,15 +381,16 @@ export function bootstrapRoutesFromStorage(router) {
  * - 合法响应（含空数组）→ true：视为成功，卸载旧动态路由并写入（空）菜单树，不回退旧菜单
  * - 无 token / 请求异常 / 响应非数组 → false：由上层回退到本地持久化路由
  * @param {*} router
+ * @param {Function} [isSessionCurrent] 调用方提供的会话校验，防止晚到结果写入新会话
  * @returns {Promise<boolean>}
  */
-export async function fetchAndInjectBackendRoutes(router) {
-  if (!router) return false;
-  if (!getAccessToken()) return false;
+export async function fetchAndInjectBackendRoutes(router, isSessionCurrent = () => true) {
+  if (!router || !getAccessToken() || !isSessionCurrent()) return false;
 
   // 拉取失败（请求异常/非数组）时：卸载旧动态路由并按当前身份重新水合菜单（不删除缓存，
   // 由上层 bootstrapRoutesFromStorage 读取当前身份缓存回退），避免旧账号路由/菜单残留。
   const handleLoadFailure = () => {
+    if (!isSessionCurrent()) return false;
     try {
       resetInjectedRoutes(router);
     } catch (e) {
@@ -407,7 +408,7 @@ export async function fetchAndInjectBackendRoutes(router) {
   try {
     // 动态导入，避免仅使用 injectRoutes / bootstrap 的场景加载网络与 UI 依赖
     const { userApi } = await import("@/api/user");
-    const resp = await userApi.getAuthRoutes();
+    const resp = await userApi.getAuthRoutes(isSessionCurrent);
     // service 返回的是 { code, data, message } 的包装形式（见 request.js）
     data = resp?.data ?? resp;
   } catch {
@@ -415,6 +416,7 @@ export async function fetchAndInjectBackendRoutes(router) {
     return handleLoadFailure();
   }
 
+  if (!isSessionCurrent()) return false;
   if (!Array.isArray(data)) return handleLoadFailure();
 
   try {

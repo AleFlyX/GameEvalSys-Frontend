@@ -18,7 +18,7 @@
         </section>
 
         <ScoringForm ref="scoringFormRef" v-bind="$attrs" :disabled="disableBehavior" :project-id="props.projectId"
-          :group-id="groupData.id">
+          :group-id="groupData.id" :is-session-current="props.isSessionCurrent">
         </ScoringForm>
       </div>
     </template>
@@ -46,7 +46,11 @@ const props = defineProps({
   groupData: {
     type: Object,
     default: () => ({})
-  }
+  },
+  isSessionCurrent: {
+    type: Function,
+    default: null,
+  },
 
 });
 const emits = defineEmits(['update:visible'])
@@ -58,11 +62,10 @@ const disableBehavior = ref(false)
 const handleConfirm = async () => {
   disableBehavior.value = true;
   try {
-    // console.log(scoringFormRef.value)
     await scoringFormRef.value.submit();
     handleClose();
-  } catch (err) {
-    console.log(err)
+  } catch {
+    // 评分失败时保留已填写的内容，具体错误由表单显示。
   } finally {
     disableBehavior.value = false;
   }

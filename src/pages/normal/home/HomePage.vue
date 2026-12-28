@@ -14,10 +14,10 @@
       <BaseCard class="hero-highlight" shadow="always">
         <span class="highlight-label">当前待处理</span>
         <strong>{{ dashboardStats.pendingGroups }}</strong>
-        <p>建议优先进入进行中的项目处理待评分小组。</p>
-        <div class="hero-actions">
-          <MyBtn size="large" @click="handleGoScoring">
-            开始评分
+        <p>{{ canGoScoring ? '进入进行中的项目处理待评分小组。' : '当前没有开放的评分任务。' }}</p>
+        <div v-if="canGoScoring" class="hero-actions">
+          <MyBtn size="large" @click="handleGoScoring()">
+            {{ isStudent ? '进入互评' : '开始评分' }}
           </MyBtn>
         </div>
       </BaseCard>
@@ -27,6 +27,15 @@
       <StatCard v-for="card in statCards" :key="card.key" :label="card.label" :value="card.value" :sub="card.sub"
         :icon="card.icon" icon-bg="var(--primary-light)" icon-color="var(--link-primary)" />
     </section>
+
+    <BaseCard v-if="canGoScoring && isStudent && classroomProjects.length > 1">
+      <h2>我的互评项目</h2>
+      <div class="hero-actions">
+        <MyBtn v-for="project in classroomProjects" :key="project.id" @click="handleGoScoring(project.id)">
+          {{ project.name }}
+        </MyBtn>
+      </div>
+    </BaseCard>
 
     <section class="dashboard-grid">
       <!-- 趋势图 -->
@@ -50,8 +59,7 @@
       </ProgressCard>
 
 
-      <TasksPanel :pending-tasks="pendingTasks" :focus-project-name="focusProjectName"
-        :focus-project-id="focusProjectId">
+      <TasksPanel :pending-tasks="pendingTasks" @select="groupId => handleGoScoring(focusProjectId, groupId)">
         <template #header>
           <div class="panel-header">
             <h2>待处理任务</h2>
@@ -73,15 +81,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onWatcherCleanup, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { projectApi } from '@/api/project';
 import { projectGroupApi } from '@/api/project-group';
+import { bootstrapRoutesFromStorage, fetchAndInjectBackendRoutes } from '@/router/permission';
 import { normalizeScoringId } from '@/utils/scoringStandard';
 import { loadScoringRecords } from '@/pages/normal/scoring/loadScoringRecords';
-import { scoringProgress } from '@/domain/scoring/peerProgress';
-import { assertSameCacheIdentity, resolveCacheIdentity } from '@/domain/cache/userCacheScope';
+import { isOpenForScoring, scoringProgress } from '@/domain/scoring/peerProgress';
+import { trackSessionOwner } from '@/domain/auth/session';
 import { useMessage } from '@/composables/useMessage';
 import { useUserStore } from '@/stores/modules/userStore';
 import { useLoading } from '@/composables/useLoading';
@@ -103,6 +112,8 @@ const trendPoints = ref([]);                // 最近7天打分趋势数据点 [
 const pendingTasks = ref([]);               // 待处理任务列表（当前焦点项目未评分的小组）
 const focusProjectName = ref('暂无项目');    // 当前聚焦的项目名称
 const focusProjectId = ref(null);              // 当前聚焦的项目ID
+const classroomProjects = ref([]);
+let pageOwner = null;
 const dashboardStats = reactive({
   totalProjects: 0,      // 可见项目总数
   ongoingProjects: 0,    // 进行中的项目数
@@ -112,7 +123,13 @@ const dashboardStats = reactive({
 });
 
 const PROJECT_PAGE_SIZE = 100;          // 项目列表分页大小
+const classroomPeerScoringRoute = 'classroomPeerScoring';
+const scoringWorkbenchPath = '/scoring';
 const roleSet = ['super_admin', 'admin', 'scorer'];  // 拥有评分权限的角色集合
+const isStudent = computed(() => userStore.userRole === 'normal');
+const canGoScoring = computed(() => isStudent.value
+  ? classroomProjects.value.length > 0
+  : roleSet.includes(userStore.userRole));
 
 const name = computed(() => {
   return userStore.userInfo?.name || '用户';
@@ -171,7 +188,7 @@ const statCards = computed(() => {
 const shortcutList = computed(() => {
   const role = userStore.userRole;
   const source = [
-    { id: 'scoring', name: '打分列表', path: '/scoring', icon: 'Edit', color: 'var(--link-primary)', roles: roleSet },
+    { id: 'scoring', name: '打分列表', path: scoringWorkbenchPath, icon: 'Edit', color: 'var(--link-primary)', roles: roleSet },
     { id: 'submissionScoring', name: '作业评分', path: '/scoring/submissions', icon: 'Checked', color: 'var(--accent-purple)', roles: roleSet },
     { id: 'submission', name: '提交作业', path: '/normal/submission', icon: 'Document', color: 'var(--accent-teal)', roles: ['normal'] },
     { id: 'project', name: '项目管理', path: '/admin/project', icon: 'Management', color: 'var(--warning)', roles: ['super_admin', 'admin'] },
@@ -186,16 +203,48 @@ const shortcutList = computed(() => {
 // 页面跳转
 const jumpTo = (path) => {
   if (!path) return;
-  router.push(path);
+  if (path === scoringWorkbenchPath) return handleGoScoring();
+  return router.push(path);
 };
 
+function resolveScoringDestination({ name, params, query, fallbackPath }) {
+  if (router.hasRoute(name)) return { name, params, query };
+  if (!fallbackPath) return null;
+  const match = router.resolve(fallbackPath).matched.at(-1);
+  if (!match || match.name === 'notFound' || match.redirect === '/404') return null;
+  return { path: fallbackPath, query };
+}
+
 // 点击“开始评分”按钮，校验权限后跳转到打分页面
-const handleGoScoring = () => {
-  if (!roleSet.includes(userStore.userRole)) {
-    message.info('当前角色没有评分权限');
+const handleGoScoring = async (selectedProjectId = focusProjectId.value, selectedGroupId) => {
+  const isSessionCurrent = pageOwner?.isCurrent;
+  if (!isSessionCurrent?.() || !canGoScoring.value) return;
+  const projectId = normalizeScoringId(selectedProjectId);
+  const groupId = normalizeScoringId(selectedGroupId);
+  const forStudent = isStudent.value;
+  if (forStudent && !classroomProjects.value.some(project => project.id === projectId)) return;
+
+  const isGroupTask = projectId && groupId;
+  const staffRoute = isGroupTask ? 'projectScoring' : 'scoringRoot';
+  const staffPath = isGroupTask ? `${scoringWorkbenchPath}/${projectId}` : scoringWorkbenchPath;
+  const target = {
+    name: forStudent ? classroomPeerScoringRoute : staffRoute,
+    params: forStudent || isGroupTask ? { projectId } : undefined,
+    query: isGroupTask ? { projectName: focusProjectName.value, groupId, openModal: true } : undefined,
+    fallbackPath: forStudent ? undefined : staffPath,
+  };
+  let destination = resolveScoringDestination(target);
+  if (!destination) {
+    const loaded = await fetchAndInjectBackendRoutes(router, isSessionCurrent);
+    if (!isSessionCurrent()) return;
+    if (!loaded) bootstrapRoutesFromStorage(router);
+    destination = resolveScoringDestination(target);
+  }
+  if (!destination) {
+    message.error(forStudent ? '互评入口暂未加载，请重试。' : '评分入口暂未加载，请重试。');
     return;
   }
-  router.push('/scoring');
+  return router.push(destination);
 };
 
 // 获取日期对应的 key（YYYY-MM-DD）
@@ -229,32 +278,21 @@ const normalizeProjectResponse = (response) => {
 /**
  * 获取核心数据
  * 获取当前用户可见的项目列表
- * 根据是否为管理员，尝试调用不同接口（有权限的接口优先）
  */
-const fetchProjectList = async () => {
-  // const candidates = userStore.isAdmin
-  //   ? [
-  //     () => projectApi.getProjectList({ page: 1, size: PROJECT_PAGE_SIZE }),
-  //     () => projectApi.getAuthorizedProjectList({ page: 1, size: PROJECT_PAGE_SIZE }),
-  //   ]
-  //   : [
-  //     () => projectApi.getAuthorizedProjectList({ page: 1, size: PROJECT_PAGE_SIZE }),
-  //     () => projectApi.getProjectList({ page: 1, size: PROJECT_PAGE_SIZE }),
-  //   ];
-  const candidates = [
-    () => projectApi.getAuthorizedProjectList({ page: 1, size: PROJECT_PAGE_SIZE })
-  ];
-  for (const requester of candidates) {
-    try {
-      const response = await requester();
-      return normalizeProjectResponse(response);
-    } catch (e) {
-      console.error('init requester error', e)
-      // 尝试下一个可用接口，保证首页可回退展示
-    }
-  }
+const fetchProjectList = async (isSessionCurrent, forStudent) => {
+  const readPage = async (page) => normalizeProjectResponse(await projectApi.getAuthorizedProjectList(
+    { page, size: PROJECT_PAGE_SIZE }, isSessionCurrent,
+  ));
+  const first = await readPage(1);
+  if (!forStudent) return first;
 
-  return { list: [], total: 0 };
+  const list = [...first.list];
+  for (let page = 2; list.length < first.total && isSessionCurrent(); page++) {
+    const next = await readPage(page);
+    if (!next.list.length) break;
+    list.push(...next.list);
+  }
+  return { list, total: first.total };
 };
 
 /**
@@ -338,13 +376,20 @@ const resetTaskAndTrend = () => {
   trendPoints.value = [];
   pendingTasks.value = [];
   focusProjectName.value = '暂无项目';
+  focusProjectId.value = null;
+};
+
+const resetDashboard = () => {
+  updateSummaryStats([], 0);
+  classroomProjects.value = [];
+  resetTaskAndTrend();
 };
 
 /**
  * 获取焦点项目下的详细信息（小组列表、评分记录），并更新趋势和待办任务
  * @param {Object} project 焦点项目
  */
-const fetchProjectDetailData = async (project) => {
+const fetchProjectDetailData = async (project, isSessionCurrent) => {
   if (!project?.id) {
     resetTaskAndTrend();
     return;
@@ -352,14 +397,13 @@ const fetchProjectDetailData = async (project) => {
 
   focusProjectName.value = project.name || `项目#${project.id}`;
   focusProjectId.value = project.id;
-  const identity = resolveCacheIdentity();
   const [groupResponse, records] = await Promise.all([
-    projectGroupApi.getProjectGroups(project.id),
-    loadScoringRecords(project.id, identity),
+    projectGroupApi.getProjectGroups(project.id, { isSessionCurrent }),
+    loadScoringRecords(project.id, null, isSessionCurrent),
   ]);
 
+  if (!isSessionCurrent()) return;
   const groupList = Array.isArray(groupResponse?.data) ? groupResponse.data : [];
-  assertSameCacheIdentity(identity, '会话已变更，忽略过期的待评任务');
   const { scored: scoredGroupIdSet, pending } = scoringProgress(groupList, records);
   dashboardStats.pendingGroups = pending;
   trendPoints.value = buildTrendPoints(records);
@@ -369,27 +413,56 @@ const fetchProjectDetailData = async (project) => {
 /**
  * 首页主要数据加载函数：获取项目列表 -> 更新统计 -> 获取焦点项目详情
  */
-const fetchHomeData = async () => {
-  startLoading();
-
+const fetchHomeData = async (isSessionCurrent, forStudent) => {
   try {
-    const { list, total } = await fetchProjectList();
-
+    const { list, total } = await fetchProjectList(isSessionCurrent, forStudent);
+    if (!isSessionCurrent()) return;
     updateSummaryStats(list, total);
 
-    const focusProject = pickFocusProject(list);
-    await fetchProjectDetailData(focusProject);
+    if (forStudent) {
+      const authorizedProjects = new Map();
+      for (const project of list) {
+        const id = normalizeScoringId(project?.id);
+        if (id && isOpenForScoring(project) && project.groupIds?.some(normalizeScoringId)) {
+          authorizedProjects.set(id, { ...project, id });
+        }
+      }
+      classroomProjects.value = [...authorizedProjects.values()];
+    }
+    const focusProject = forStudent ? classroomProjects.value[0] : pickFocusProject(list);
+    await fetchProjectDetailData(focusProject, isSessionCurrent);
   } catch (error) {
+    if (!isSessionCurrent()) return;
     resetTaskAndTrend();
     message.error('首页数据加载失败，请稍后重试');
     console.error('home data load failed:', error);
-  } finally {
-    endLoading();
   }
 };
 
+function loadCurrentSessionDashboard() {
+  if (!userStore.isLogin) return;
+  const owner = trackSessionOwner(resetDashboard);
+  pageOwner = owner;
+  startLoading();
+  let pending = true;
+  const finishLoading = () => {
+    if (!pending) return;
+    pending = false;
+    endLoading();
+  };
+  onWatcherCleanup(() => {
+    owner.dispose();
+    pageOwner = null;
+    resetDashboard();
+    finishLoading();
+  });
+  fetchHomeData(owner.isCurrent, isStudent.value).finally(finishLoading);
+}
+
 onMounted(() => {
-  fetchHomeData();
+  watch([() => userStore.sid, () => userStore.userInfo?.id, () => userStore.isLogin], loadCurrentSessionDashboard, {
+    immediate: true,
+  });
 });
 </script>
 

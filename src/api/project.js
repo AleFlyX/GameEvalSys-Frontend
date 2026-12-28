@@ -92,16 +92,16 @@ export const endProject = (projectId) => {
  * @param {number} projectId - 路径参数：项目ID（必填）
  * @returns {Promise} 响应数据（项目完整详情）
  */
-export const getProjectDetail = (projectId) => {
-  return service.get(`/projects/${projectId}`);
+export const getProjectDetail = (projectId, isSessionCurrent) => {
+  return service.get(`/projects/${projectId}`, { isSessionCurrent });
 };
 
 /**
  * 获取当前用户授权可访问的项目列表
  * @returns {Promise} -response data
  */
-export const getAuthorizedProjectList = (params) => {
-  return service.get(`/projects/authorized`, { params });
+export const getAuthorizedProjectList = (params, isSessionCurrent) => {
+  return service.get(`/projects/authorized`, { params, isSessionCurrent });
 };
 
 

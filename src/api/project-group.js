@@ -50,8 +50,9 @@ export const batchCreateGroups = (params) => {
  * @param {number} projectId - 项目ID
  * @returns {Promise} 响应数据（小组列表）
  */
-export const getProjectGroups = (projectId, { management = false } = {}) => {
-  return service.get(`/projects/${projectId}/groups`, management ? { params: { management } } : {});
+export const getProjectGroups = (projectId, { management = false, isSessionCurrent } = {}) => {
+  const params = management ? { management } : undefined;
+  return service.get(`/projects/${projectId}/groups`, { params, isSessionCurrent });
 };
 
 /**

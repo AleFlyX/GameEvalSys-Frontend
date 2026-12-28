@@ -8,7 +8,7 @@
       show-icon
     />
 
-    <el-form ref="formRef" :model="formData" :rules="rules" label-width="140px" class="config-form">
+    <el-form ref="formRef" :model="formData" :rules="rules" :disabled="disabled" label-width="140px" class="config-form">
       <el-form-item label="启用作业提交" prop="allowSubmission">
         <el-switch v-model="formData.allowSubmission" inline-prompt active-text="开启" inactive-text="关闭" />
       </el-form-item>
@@ -140,7 +140,8 @@ const props = defineProps({
   data: {
     type: Object,
     required: true
-  }
+  },
+  disabled: Boolean,
 });
 
 const formRef = ref(null);
