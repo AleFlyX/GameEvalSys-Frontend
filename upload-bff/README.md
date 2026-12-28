@@ -1,219 +1,136 @@
-# upload-bff
+# GameEvalSys 上传网关
 
-Node.js BFF 上传网关服务，负责作业提交中的文件流上传、分片续传、合并、校验、限流和鉴权。文件成功写入本地目录或私有 S3 桶后返回元数据和签名回执，由前端调用 Java `/submissions` 完成业务提交。
+[前端首页](../README.md) · [本地启动](#本地启动) · [文件存储](#文件存储) · [上传接口](#上传接口) · [上传时序图](FLOW.md) · [故障排查](#故障排查) · [测试](#测试)
 
-## 当前状态
+`upload-bff` 是独立的 Node.js / Express 服务。它校验上传身份与文件内容，把文件写入本地目录或私有 S3 兼容桶（包括 RustFS），再向浏览器签发文件回执。**作业要等 Java 服务接受 `POST /submissions` 后才算提交成功。**
 
-已完成：
+## 本地启动
 
-- 独立 Node 服务骨架与 `Express + ESM` 启动方式
-- 基础中间件：`helmet`、`cors`、`morgan`、`requestId`
-- `GET /health`、`GET /readyz`
-- `/api/upload/check`
-- `/api/upload/chunk`
-- `/api/upload/direct`
-- `/api/upload/merge`
-- 上传接口 Bearer Token 必填；配置 `JWT_SECRET` 后校验 JWT
-- 上传限流、扩展名校验、基础 Magic Number 校验
-- 分片顺序合并，合并后逐个删除明确分片文件
-- 上传会话 manifest、合并重试和签名回执
-- 本地与 S3 兼容存储，覆盖 direct/merge 的成功和失败测试
-- 独立的语法检查、ESLint、Node 测试和 `quality:check` 脚本
-- `/health` 与 `/readyz` 集成测试
+使用 Node.js 24 和 npm。虽然 [package.json](package.json) 的 `engines` 允许 Node 20.19，但[锁文件](package-lock.json) 中的 `file-type` 要求 Node.js 22 及以上。
 
-暂未完成：
-
-- 审核并退役旧 Java callback 客户端与失败队列
-- upload ticket 一次性上传凭证
-- 审计日志与监控指标
-
-## 运行要求
-
-- Node.js `^20.19.0 || >=22.12.0`
-- npm
-
-## 安装依赖
+在前端仓库根目录执行首次安装。已有 `upload-bff/.env` 时保留现有配置。
 
 ```bash
 cd upload-bff
-npm install
+npm ci
+cp -n .env.example .env
 ```
 
-## 启动方式
+在 `upload-bff/.env` 中填写以下配置，或通过服务进程的环境变量注入。两把密钥相互独立，各自与 Java 后端的同名变量一致。请勿提交 `.env` 或把密钥写入 `VITE_*`。
 
-开发模式：
+| 配置 | 联调要求 |
+| --- | --- |
+| `AUTH_MODE`、`JWT_SECRET` | 保持 `required`，配置 Java 签发访问令牌的密钥。网关验证 JWT，从 `userId`、`id` 或 `sub` 识别上传者 |
+| `FILE_RECEIPT_SECRET` | 独立随机密钥，至少 32 字符。Java 在提交作业时用它验证文件回执 |
+| `UPLOAD_DIR` | 默认 `./uploads`，本地模式下须与 Java 的 `AI_SUBMISSION_UPLOAD_DIR` 指向同一份文件。建议使用绝对路径 |
+| `TEMP_DIR` | 默认 `./temp`，存放上传会话、分片和临时合并文件，两种存储模式都需要可写 |
+
+保存配置后在 `upload-bff/` 启动开发服务。修改环境变量后重启进程。
 
 ```bash
 npm run dev
 ```
 
-生产模式：
+在另一个终端检查默认端口。前两项应返回 HTTP 200。最后一项未携带访问令牌，在默认鉴权模式下应返回 401。
 
 ```bash
-npm start
+curl -i http://localhost:3001/health
+curl -i http://localhost:3001/readyz
+curl -i http://localhost:3001/api/upload/check
 ```
 
-默认监听端口：`3001`。
+`/health` 检查进程存活。`/readyz` 检查临时目录、回执密钥长度，以及本地模式下的上传目录。它不验证访问令牌密钥、Java 服务连通性或桶权限。最后请用隔离账号上传一份测试作业，再从提交记录下载原件。
 
-## 环境变量
+## 运行配置
 
-参考 `.env.example`：
+完整模板见 [.env.example](.env.example)，默认值见 [config/index.js](src/config/index.js)。`npm start` 以普通模式运行服务，不监听文件改动。
 
-```env
-PORT=3001
-JAVA_BACKEND_URL=http://localhost:8080
-JAVA_CALLBACK_PATH=/submissions/callback
-UPLOAD_DIR=./uploads
-TEMP_DIR=./temp
-CALLBACK_QUEUE_FILE=./temp/callback-failures.jsonl
-MAX_FILE_SIZE=524288000
-DIRECT_UPLOAD_LIMIT=10485760
-CHUNK_SIZE=5242880
-RATE_LIMIT_WINDOW_MS=60000
-RATE_LIMIT_MAX=60
-AUTH_MODE=required
-JWT_SECRET=
-FILE_RECEIPT_SECRET=
-SUBMISSION_STORAGE=local
-CORS_ORIGIN=http://localhost:5173
-CALLBACK_TIMEOUT_MS=10000
-```
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `PORT`、`CORS_ORIGIN` | `3001`、`http://localhost:5173` | 开发时 Vite 将 `/api/upload` 原样代理至该端口 |
+| `MAX_FILE_SIZE` | `524288000`（500 MiB） | 单个文件上限 |
+| `DIRECT_UPLOAD_LIMIT` | `10485760`（10 MiB） | 直传上限，前端 `VITE_DIRECT_UPLOAD_LIMIT` 应小于或等于此值 |
+| `CHUNK_SIZE` | `5242880`（5 MiB） | 允许的最大分片大小。前端 `VITE_UPLOAD_CHUNK_SIZE` 默认为 4 MiB |
+| `RATE_LIMIT_MAX`、`RATE_LIMIT_WINDOW_MS` | `60`、`60000` | 按 IP 在时间窗口内限制上传请求数，每个分片都计入 |
+| `FILE_RECEIPT_TTL_SECONDS` | `1800` | 文件回执有效期，单位为秒 |
+| `FILE_RECEIPT_ISSUER`、`FILE_RECEIPT_AUDIENCE` | `upload-bff`、`game-evaluate-backend` | 改动后同步更新 Java 端对应配置 |
 
-说明：
-
-- `AUTH_MODE=required` 时上传接口要求 `Authorization: Bearer <token>`。
-- `JAVA_BACKEND_URL`、`JAVA_CALLBACK_PATH`、`CALLBACK_QUEUE_FILE` 和 `CALLBACK_TIMEOUT_MS` 仅供旧 callback 兼容代码使用，不影响 BFF 就绪状态。
-- 签发回执需要可验证的用户身份。请设置 `JWT_SECRET` 并使用 `AUTH_MODE=required`，另设与 Java 一致的 `FILE_RECEIPT_SECRET`（至少 32 字符）。
-- `JWT_SECRET` 配置后会验证 JWT，并从 `userId`、`id` 或 `sub` 提取用户标识。
-- `DIRECT_UPLOAD_LIMIT` 默认 10MB；超过该大小应走分片上传。
-- 旧 `CALLBACK_QUEUE_FILE` 只有失败记录写入能力，没有自动重放消费者，不得作为可靠补偿机制使用。
+`JAVA_BACKEND_URL`、`JAVA_CALLBACK_PATH`、`CALLBACK_QUEUE_FILE` 和 `CALLBACK_TIMEOUT_MS` 仅供旧回调代码使用。当前前端直接向 Java 提交回执，旧失败队列没有自动重放消费者。
 
 ## 文件存储
 
-`SUBMISSION_STORAGE` 缺省为 `local`，原有 `/uploads/YYYY/MM/DD/文件名` 写入 `UPLOAD_DIR`。切换前先为 Java 配置同一桶的只读账号，保留旧文件目录。再设置上传服务的下列环境变量并重启。
+### 本地目录
+
+`SUBMISSION_STORAGE=local` 是默认配置。相对路径从 `upload-bff/` 解析，回执中的 `/uploads/YYYY/MM/DD/文件名` 对应 `UPLOAD_DIR` 下的日期目录。Java 下载和 AI 评分共用读取逻辑，即使关闭 AI，下载仍需读取原件。在不同容器运行时，给 Java 挂载同一份上传目录并授予只读权限。
+
+### RustFS 或其他 S3 兼容存储
+
+先创建私有桶，为 Java 配置 `SUBMISSION_STORAGE=s3` 和仅有 `s3:GetObject` 权限的账号，保留旧文件目录。再按下表配置并重启 BFF。两端使用不同的访问凭据。
 
 | 变量 | S3 模式要求 |
 | --- | --- |
 | `SUBMISSION_STORAGE` | `s3` |
-| `SUBMISSION_S3_ENDPOINT` | S3 API 地址，使用 path-style，生产用 HTTPS，仅协议、主机与端口 |
+| `SUBMISSION_S3_ENDPOINT` | S3 API 根地址，只包含协议、主机与端口，使用 path-style。跨不可信网络使用 HTTPS |
 | `SUBMISSION_S3_REGION` | 与 Java 一致，缺省 `us-east-1` |
-| `SUBMISSION_S3_BUCKET` | 预先创建的私有桶名 |
-| `SUBMISSION_S3_ACCESS_KEY`、`SUBMISSION_S3_SECRET_KEY` | 由密钥管理系统注入，账号仅需该桶 `objects/v1/*` 的 `s3:PutObject` |
+| `SUBMISSION_S3_BUCKET` | 与 Java 使用同一个私有桶 |
+| `SUBMISSION_S3_ACCESS_KEY`、`SUBMISSION_S3_SECRET_KEY` | 由密钥管理系统注入，BFF 账号仅需该桶 `objects/v1/*` 的 `s3:PutObject` |
 
-S3 回执路径为 `/uploads/objects/v1/YYYY/MM/DD/文件名`，去掉 `/uploads/` 即对象键。路径供 Java 定位，下载须经过业务授权。直传写入缓冲区内容，分片在 `TEMP_DIR/merges` 校验大小和 SHA-256 后流式 PUT，单次 PUT 超时 120 秒。分片和会话仍在 `TEMP_DIR`，同一会话需回到同一 BFF，按并发数预留分片及合并临时文件空间。
+- **寻址**　回执路径为 `/uploads/objects/v1/YYYY/MM/DD/文件名`，去掉 `/uploads/` 即对象键。浏览器通过 Java 按提交记录授权下载，无需访问桶。
+- **容量与路由**　S3 配置不合法或 `MAX_FILE_SIZE` 超过 5 GiB 会阻止启动。直传从内存写入，分片在 `TEMP_DIR/merges` 合并并校验大小和 SHA-256 后流式 PUT，单次 PUT 超时 120 秒。按并发量同时预留分片及合并文件空间，同一会话需回到同一 BFF 实例。
+- **失败处理**　PUT 失败返回 503，保留分片供重试，不签发回执，也不会回退到本地。PUT 成功后若客户端断开、会话写入失败或作业未登记，可能留下未引用对象。
+- **回退**　切回 `local` 只改变后续写入。保留 Java 对已有对象的读取能力，确认 Java 允许接收本地回执（`SUBMISSION_LEGACY_STORAGE=local`）且能读取本地文件。历史附件迁移和回退顺序见后端仓库的 `deploy/rustfs/README.md`。
 
-配置不合法会阻止启动。S3 模式的 `MAX_FILE_SIZE` 不能超过 5 GiB。同一进程按上传会话串行合并，重叠请求会重新检查归属并返回已完成的回执。写入失败返回 503，保留分片供重试，不签回执也不回退本地。PUT 成功后若客户端断开、会话写入失败或作业未登记，可能留下未引用对象。切回 `local` 仅改变之后的写入，须保留 Java 对已有对象的读取能力。
+## 上传接口
 
-## 接口
+所有上传请求使用 `/api/upload` 前缀并携带 Bearer 访问令牌。接口实现见 [routes/upload.js](src/routes/upload.js)，调用方见 [transferSubmissionFile.js](../src/pages/normal/submission/transferSubmissionFile.js)。
 
-### `GET /health`
+文件元数据包含 `projectId`（字符串）、`fileName`（原始文件名）、`fileType` 和 `fileHash`（整个文件的 SHA-256 小写十六进制）。`project` 接受 ZIP、RAR、7z，`ppt` 接受 PPT、PPTX、PDF。网关对直传文件和第 0 片检查文件签名，PPTX 按 ZIP、PPT 按 OLE 复合文档检查。
 
-基础存活检查。
+### 直传
 
-### `GET /readyz`
+`POST /direct` 使用 `multipart/form-data` 发送 `file` 和文件元数据。可省略 `fileName` 和 `fileHash`，网关会使用上传文件名并计算摘要。若传入摘要，必须与实际文件匹配。
 
-检查：
+### 分片与续传
 
-- 本地模式检查 `UPLOAD_DIR` 可写
-- 两种模式均检查 `TEMP_DIR` 可写及回执密钥长度
+| 顺序 | 请求 | 输入与结果 |
+| --- | --- | --- |
+| 1 | `POST /session` | JSON 发送文件元数据及字节数 `fileSize`、`chunkSize` 和片数 `totalChunks`。片数等于文件大小除以分片大小向上取整。返回 201、`uploadId` 和分片进度 |
+| 2 | `GET /check` | 查询参数为 `uploadId`、`projectId`、`fileType`。响应含 `uploadId`、`fileHash`、`uploadedChunks`、`missingChunks`、`totalChunks` 和 `state` |
+| 3 | `POST /chunk` | 用 `multipart/form-data` 发送文件元数据、`uploadId`、`chunk`、从 0 开始的 `index` 和 `totalChunks`。建议附上分片 SHA-256 `chunkHash`。响应中的 `uploadedChunks` 给出已上传索引 |
+| 4 | `POST /merge` | 用 JSON 发送 `uploadId`。若同时发送文件元数据或 `totalChunks`，须与会话一致。合并时校验完整文件大小与摘要，成功后删除分片 |
 
-`/readyz` 不向桶写入探测对象。请在隔离环境执行真实上传与 Java 下载验收。
+同一用户重新请求 `/session` 时，如果项目、文件元数据、大小和分片布局相同，可复用 `created` 或 `uploading` 状态的会话。只补传缺失分片。同一进程内对相同 `uploadId` 的合并请求串行执行，已合并的会话返回已保存的结果。
 
-### `POST /api/upload/session`
+### 回执与作业登记
 
-提交项目、文件名、文件类型、哈希、文件大小、分片大小和总片数，取得 `uploadId` 供续传。
+`/direct` 和 `/merge` 成功时返回文件元数据、`uploadId`、`fileReceipt` 与 `receiptExpiresAt`。对本人的已完成会话，`POST /receipt` 接受含 `uploadId` 的 JSON，回执仍有效时返回原结果，过期后重新签发。当前网页在回执过期时提示重新上传。
 
-### `GET /api/upload/check?uploadId=<id>&projectId=<project>&fileType=project`
+浏览器按[作业提交规则](../src/domain/submissionFiles.js) 将项目文件的回执放入 `fileReceipt`，答辩材料的回执放入 `pptReceipt`，再调用 Java `POST /submissions`。重交会替换整份作业，未附选交材料会清除旧附件引用。
 
-返回：
+## 故障排查
 
-```json
-{
-  "fileHash": "abc123",
-  "uploadedChunks": [0, 1],
-  "missingChunks": [2]
-}
-```
+优先查看响应的 `details[].code` 与 `requestId`，不要分享令牌、回执或完整请求头。
 
-分片总数来自会话。
+| 现象 | 检查与处理 |
+| --- | --- |
+| 401 | 检查登录是否有效、代理是否转发 Authorization，以及 Java 与 BFF 的 `JWT_SECRET` 是否一致 |
+| 400 `INVALID_CHUNK_LAYOUT` | 检查前端分片大小、总片数与网关 `CHUNK_SIZE` 上限 |
+| 404 `UPLOAD_SESSION_NOT_FOUND` | 确认会话归属、实例路由与 `TEMP_DIR` 持久化 |
+| 413 或 429 | 分别检查文件大小与代理请求体限制，或等待限流窗口结束再续传 |
+| 503 `FILE_RECEIPT_USER_UNAVAILABLE` | 保持 `AUTH_MODE=required` 并配置 `JWT_SECRET`。缺少密钥时即使携带 Bearer 头也无法识别已验证用户 |
+| 503 `FILE_RECEIPT_SECRET_INVALID` | 确认回执密钥已注入且不少于 32 字符 |
+| 503 `SUBMISSION_STORAGE_UNAVAILABLE` | 检查桶、端点、区域和写权限，恢复后重试合并 |
 
-### `POST /api/upload/chunk`
+## 测试
 
-`multipart/form-data` 字段：
-
-- `uploadId`: 上传会话标识
-- `chunk`: 分片文件
-- `fileHash`: 文件 hash
-- `chunkHash`: 分片 MD5 或 SHA-256，可选但推荐
-- `index`: 分片索引，从 0 开始
-- `totalChunks`: 分片总数
-- `fileName`: 原始文件名
-- `fileType`: `project` 或 `ppt`
-- `projectId`: 项目 ID
-
-返回：
-
-```json
-{
-  "fileHash": "abc123",
-  "fileName": "game.zip",
-  "fileType": "project",
-  "projectId": "1001",
-  "uploadedChunks": [0, 1],
-  "totalChunks": 3
-}
-```
-
-### `POST /api/upload/direct`
-
-`multipart/form-data` 字段：
-
-- `file`: 上传文件
-- `fileHash`: 文件 hash，可选；不传则 BFF 计算 SHA-256
-- `fileName`: 原始文件名，可选；默认使用上传文件名
-- `fileType`: `project` 或 `ppt`
-- `projectId`: 项目 ID
-
-成功写入后返回文件元数据和签名回执。前端在所需文件上传完成后调用 Java `/submissions` 登记业务记录。
-
-### `POST /api/upload/merge`
-
-JSON 请求体：
-
-```json
-{
-  "uploadId": "upload_example",
-  "fileHash": "abc123",
-  "fileName": "game-project.zip",
-  "totalChunks": 3,
-  "fileType": "project",
-  "projectId": 1001
-}
-```
-
-成功合并后返回文件元数据和签名回执。重试已完成的会话会返回现有结果。
-
-## 文件规则
-
-- 项目文件：`zip`、`rar`、`7z`
-- 答辩文件：`ppt`、`pptx`、`pdf`
-- `pptx` 按 zip 签名校验
-- `ppt` 按 OLE 复合文档签名校验
-- 分片只在第 0 片校验 Magic Number
-
-## 快速验证
+在 `upload-bff/` 执行。前端仓库根目录的质量检查不运行网关的 Node 测试。
 
 ```bash
-curl http://localhost:3001/health
-curl http://localhost:3001/readyz
-curl -i http://localhost:3001/api/upload/check?fileHash=abc
+npm test
+npm run quality:check
 ```
 
-预期：
-
-- `/health` 返回 `200`
-- `/readyz` 在对应目录与回执密钥检查通过后返回 `200`
-- 无 Bearer Token 请求 `/api/upload/check` 返回 `401`
+`npm test` 使用 Node 测试运行器。`npm run quality:check` 依次执行语法检查、ESLint 和测试。
 
 ### 隔离 S3 验收
 

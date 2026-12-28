@@ -8,7 +8,11 @@
 >
 > 发布/回滚的完整步骤和产物兼容关系见 [docs/operations/release-rollback.md](../../docs/operations/release-rollback.md)。
 
-## 可选的 S3 存储
+## 选择作业存储
+
+**使用本地文件**时，默认的 `gameevaluate-upload-data` 是 Compose 命名卷，Java 后端的默认宿主机目录与它相互独立。部署前请将同一份原件存储以只读方式挂载给 Java，并让 `AI_SUBMISSION_UPLOAD_DIR` 指向容器内的挂载点。两端各自的默认路径不会自动共享文件。请通过授权下载验证挂载。
+
+### 可选的 S3 存储
 
 默认写本地卷。若使用后端仓库 `deploy/rustfs` 初始化的同机私有桶，先升级 Java 并保留旧文件读取，再将下方命令用于部署与以后每次重建。先按下一节准备业务 `.env`。仅向 BFF 注入写入账号，Nginx 只接收模板使用的 `NGINX_*` 变量。
 
@@ -45,7 +49,7 @@ docker compose up -d --build --remove-orphans
 ## 构建与运行
 
 - `deploy/manual/Dockerfile`：构建阶段基于 `node:20-alpine` 执行 `npm ci` 与 `npm run build`（默认使用 `registry.npmmirror.com`，可按需改源）；运行时基于 `nginx:1.28-alpine`，拷贝 `deploy/manual/nginx.conf` 模板与构建出的 `/app/deploy/dist`。
-- `upload-bff/Dockerfile`：独立构建上传 BFF（上下文为仓库根目录下的 `upload-bff/`）。
+- [上传网关镜像](../../upload-bff/Dockerfile)以 `upload-bff/` 为构建上下文。镜像当前使用 Node 20，而[锁文件](../../upload-bff/package-lock.json)中的 `file-type` 要求 Node 22 及以上。发布前请在目标镜像上核实安装、启动和文件格式校验。本地 Node 24 的测试结果不能证明该镜像兼容。
 - Dockerfile 内注释保留了“直接使用本地 `deploy/dist`、不在 Docker 内 build”的备选方式：注释构建阶段相关行与 `COPY --from=build`，启用 `COPY deploy/dist /usr/share/nginx/html`。使用该方式时必须先在本地执行 `npm ci && npm run build`，且产物应与当前部署代码一致。
 - 手动部署**不会生成/校验 `build-meta.json`**（`npm run build` 不写该文件）；版本由部署时仓库检出的 commit 与重新构建的产物确定。需要与 CD 相同的 SHA/元数据追溯时，可改用 `deploy/cd` + CI artifact，或在构建阶段显式增加 `npm run ci:write-build-meta`（需自行修改 Dockerfile，当前模板未包含）。
 
