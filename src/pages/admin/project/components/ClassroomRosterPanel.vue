@@ -27,6 +27,7 @@
       <label for="classroom-roster-usernames">学生账号</label>
       <el-input id="classroom-roster-usernames" v-model="editor.usernames" type="textarea" :rows="4"
         placeholder="每行一个已有账号" :disabled="disabled || saving || importing" />
+      <p class="field-note">每行按原样匹配账号，请核对首尾空格。</p>
       <label for="classroom-roster-excel">从 Excel 读取账号</label>
       <el-checkbox v-model="editor.hasHeader" :disabled="disabled || saving || importing">首行是表头</el-checkbox>
       <p id="classroom-excel-format" class="field-note">
@@ -38,10 +39,10 @@
 
       <template v-if="parsedAccounts.length">
         <p id="classroom-roster-preview" class="field-note">
-          待保存 {{ parsedAccounts.length }} 个账号。核对后，系统按账号匹配已有学生。
+          待保存 {{ parsedAccounts.length }} 个账号。
         </p>
         <ul class="account-preview" aria-labelledby="classroom-roster-preview">
-          <li v-for="(account, index) in parsedAccounts" :key="index">{{ account }}</li>
+          <li v-for="(account, index) in parsedAccounts" :key="index">「{{ account }}」</li>
         </ul>
       </template>
       <p v-else class="field-note">保存后本班暂无学生，可以稍后补充。</p>
@@ -219,6 +220,7 @@ h3, .field-note { margin: 0; }
   padding: 2px 8px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: var(--el-border-radius-base);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 </style>

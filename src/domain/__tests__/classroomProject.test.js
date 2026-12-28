@@ -20,7 +20,7 @@ const draft = {
   teams: [{ key: 1, name: '甲组' }, { key: 2, name: '乙组' }],
   assignmentByMember: { [first]: 1, [second]: 1, 3: 2 },
   scoringMode: 'PEER',
-  guestInput: ' guest01\n',
+  guestInput: 'guest01\n',
 };
 
 describe('班级项目发布准备', () => {
@@ -91,8 +91,33 @@ describe('班级项目发布准备', () => {
     expect(prepared.payload).toBeNull();
   });
 
+  it('嘉宾原样匹配，首尾空白不同的账号不会和教师、学生或其他嘉宾混为一人', () => {
+    const prepared = prepareClassroomProject(classrooms, {
+      ...draft,
+      teacherUsername: ' coach',
+      guestInput: 'coach\r\n stu1\n guest01\t\nguest01\t',
+    });
+
+    expect(prepared.errors).toEqual([]);
+    expect(prepared.payload.guestUsernames).toEqual(['coach', ' stu1', ' guest01\t', 'guest01\t']);
+  });
+
+  it('拒绝重复填写含空格的当前教师账号', () => {
+    const prepared = prepareClassroomProject(classrooms, {
+      ...draft, teacherUsername: ' coach ', guestInput: ' coach \n coach ',
+    });
+
+    expect(prepared.errors).toEqual(['请从嘉宾名单中移除当前教师账号', '嘉宾账号不能重复']);
+    expect(prepared.payload).toBeNull();
+  });
+
+  it('粘贴名单以换行分隔并按原值读取每个非空账号', () => {
+    expect(parseClassroomUsernames(' 00001\r\nStU2，tag；group\n\t \r\n00001 '))
+      .toEqual([' 00001', 'StU2，tag；group', '00001 ']);
+  });
+
   it('保留账号拼写及前导零，拒绝已舍入的 Excel 数字账号', () => {
-    expect(parseClassroomUsernames(' 00001\r\nStU2，00001 ')).toEqual(['00001', 'StU2', '00001']);
+    expect(parseClassroomUsernames('00001\r\nStU2\n00001')).toEqual(['00001', 'StU2', '00001']);
     const sheet = utils.aoa_to_sheet([['姓名', '账号'], ['测试同学', '00012'], [], ['测试同学乙', 32]]);
     expect(parseClassroomSheet(sheet, utils, withHeader)).toEqual(['00012', '32']);
     expect(parseClassroomSheet(utils.aoa_to_sheet([['0001'], [32]]), utils)).toEqual(['0001', '32']);
@@ -110,6 +135,21 @@ describe('班级项目发布准备', () => {
     expect(imported.B2.v).toBe(123);
     expect(imported.B2.w).toBe('000123');
     expect(parseClassroomSheet(imported, utils, withHeader)).toEqual(['000123', '123']);
+  });
+
+  it('导入真实工作簿并回填编辑框时保留账号首尾空白及标点', () => {
+    const sheet = utils.aoa_to_sheet([['姓名', '账号'], ['甲', ' 00012'], ['乙', '00012 '], ['丙', 'stu,2;tag'], ['丁', ' \t']]);
+    const workbook = utils.book_new();
+    utils.book_append_sheet(workbook, sheet, '班级');
+    const imported = read(write(workbook, { type: 'array', bookType: 'xlsx' })).Sheets.班级;
+
+    expect(parseClassroomUsernames(parseClassroomSheet(imported, utils, withHeader).join('\n')))
+      .toEqual([' 00012', '00012 ', 'stu,2;tag']);
+  });
+
+  it('拒绝含换行的非空账号单元格，以免回填时拆成多个账号', () => {
+    const sheet = utils.aoa_to_sheet([['账号'], ['\r\nstu2']]);
+    expect(() => parseClassroomSheet(sheet, utils, withHeader)).toThrow('含换行');
   });
 
   it.each(['account', 'username', '账号'])('无表头工作簿保留首行账号 %s', account => {
@@ -136,7 +176,7 @@ describe('班级项目发布准备', () => {
     expect(() => parseClassroomSheet(sheet, utils, withHeader)).toThrow('含公式');
   });
 
-  it.each(['0.00', 'yyyy-mm-dd', '0.0E+00', '#,##0'])('拒绝被 %s 格式改变的数值账号', format => {
+  it.each(['0.00', 'yyyy-mm-dd', '0.0E+00', '#,##0', '0" "'])('拒绝被 %s 格式改变的数值账号', format => {
     const sheet = utils.aoa_to_sheet([['账号'], [1234]]);
     sheet.A2.z = format;
     expect(() => parseClassroomSheet(sheet, utils, withHeader)).toThrow('文本格式');

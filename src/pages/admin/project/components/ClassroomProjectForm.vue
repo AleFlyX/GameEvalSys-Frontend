@@ -59,6 +59,7 @@
       <label for="classroom-guest-accounts">嘉宾账号（可选）</label>
       <el-input id="classroom-guest-accounts" v-model="draft.guestInput" type="textarea" :rows="2"
         :disabled="disabled" placeholder="每行一个已注册的嘉宾账号，发布时核对" />
+      <p class="field-note">每行按原样匹配账号，请核对首尾空格。</p>
     </section>
 
     <section v-if="draft.scoringMode && prepared.members.length" aria-labelledby="classroom-preview-title"

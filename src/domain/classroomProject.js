@@ -5,11 +5,13 @@ export const CLASSROOM_PROJECT_LIMITS = Object.freeze({ classrooms: 20, teams: 1
 
 const SCORING_MODES = new Set(['TEACHER', 'PEER', 'BOTH']);
 const ACCOUNT_HEADERS = new Set(['账号', '用户名', '学号', 'username', 'account']);
-const ACCOUNT_SEPARATOR = /[\r\n,，;；]+/;
+const ACCOUNT_LINE_BREAK = /[\r\n]+/;
 const MISSING_ACCOUNT_HEADER = '首行未找到账号列，请使用支持的表头，或取消「首行是表头」';
 
+const hasNonWhitespace = value => /\S/.test(value);
+
 export function parseClassroomUsernames(input) {
-  return input.split(ACCOUNT_SEPARATOR).map(value => value.trim()).filter(Boolean);
+  return input.split(ACCOUNT_LINE_BREAK).filter(hasNonWhitespace);
 }
 
 const hasFormula = cell => Boolean(cell.f || cell.F);
@@ -17,14 +19,13 @@ const hasFormula = cell => Boolean(cell.f || cell.F);
 function readAccountCell(cell, utils) {
   if (hasFormula(cell)) throw new Error('Excel 账号列含公式，请复制结果为文本后重新导入');
   if ((cell.t === 's' || cell.t === 'str') && typeof cell.v === 'string') {
-    const account = cell.v.trim();
-    if (!ACCOUNT_SEPARATOR.test(account)) return account;
-    throw new Error('Excel 账号单元格含分隔符，请核对后重新导入');
+    if (ACCOUNT_LINE_BREAK.test(cell.v)) throw new Error('Excel 账号单元格含换行，请核对后重新导入');
+    return cell.v;
   }
 
   // Excel 的数值输入最多保留 15 位有效数字，超过该长度的账号须使用文本。
   if (cell.t === 'n' && Number.isSafeInteger(cell.v) && Math.abs(cell.v) < 10 ** 15) {
-    const displayed = utils.format_cell(cell).trim();
+    const displayed = utils.format_cell(cell);
     if (/^-?\d+$/.test(displayed) && displayed.replace(/^(-?)0+(?=\d)/, '$1') === String(cell.v)) {
       return displayed;
     }
@@ -38,7 +39,7 @@ export function parseClassroomSheet(sheet, utils, { hasHeader = false } = {}) {
     return [];
   }
   const cells = Object.entries(sheet)
-    .filter(([address, cell]) => !address.startsWith('!') && (hasFormula(cell) || (cell.v != null && cell.v !== '')))
+    .filter(([address, cell]) => !address.startsWith('!') && (hasFormula(cell) || (cell.v != null && hasNonWhitespace(cell.v))))
     .map(([address, cell]) => ({ ...utils.decode_cell(address), cell }))
     .sort((a, b) => a.r - b.r || a.c - b.c);
   const firstRow = cells[0]?.r;
@@ -49,8 +50,7 @@ export function parseClassroomSheet(sheet, utils, { hasHeader = false } = {}) {
 
   const accountColumn = heading?.c ?? utils.decode_range(sheet['!ref']).s.c;
   return cells.filter(({ r, c }) => c === accountColumn && (!heading || r !== firstRow))
-    .map(({ cell }) => readAccountCell(cell, utils))
-    .filter(Boolean);
+    .map(({ cell }) => readAccountCell(cell, utils));
 }
 
 export function selectClassroomMembers(classrooms, classroomIds) {
