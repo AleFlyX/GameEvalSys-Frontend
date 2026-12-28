@@ -1,4 +1,6 @@
-# 课题项目打分系统 API 文档
+# 课题项目打分系统 API 文档（历史版本）
+
+> 本页保留早期接口示例。当前调用方式见 [src/api](../../src/api)、[请求拦截器](../../src/utils/request.js) 和[上传网关](../../upload-bff/README.md)。核对字段时请使用[配套后端](https://github.com/vanishingblank/GameEvalSys-Backend)同版本的 `docs/api/openapi.json`。
 
 ## 文档说明
 
@@ -2291,7 +2293,7 @@ GET /projects/114514/export/group-indicator-items?format=excel
 - **导出数据列说明**
 
 | 列名         | 说明                                               |
-| ------------ | -------------------------------------------------- | ----------------- | ----------------------- |
+| ------------ | -------------------------------------------------- |
 | 项目名称     | 当前项目名称                                       |
 | 记录ID       | 打分记录ID（`scoring_record.id`）                  |
 | 小组ID       | 被评分小组ID                                       |
@@ -2300,7 +2302,7 @@ GET /projects/114514/export/group-indicator-items?format=excel
 | 评委姓名     | 打分用户姓名                                       |
 | 原始总分     | 打分记录原始总分（未标准化）                       |
 | 标准化后分数 | 按评委偏严/偏松校正后的分数                        |
-| 偏差绝对值   | `AUTO` 模式为 `                                    | 原始总分 - 中位数 | `；`THRESHOLD`模式为`-` |
+| 偏差绝对值   | `AUTO` 模式取原始总分与中位数之差的绝对值，`THRESHOLD` 模式显示 `-` |
 | 异常阈值     | `AUTO` 模式为 MAD 距离阈值；`THRESHOLD` 模式为 `-` |
 | 打分时间     | 打分记录创建时间                                   |
 | 异常规则     | 具体触发规则文本（AUTO 或 THRESHOLD）              |

@@ -1,10 +1,8 @@
 # GameEvalSys 前端架构说明
 
-> 适用仓库：`GameEvalSys-Frontend`（GameEvalSys 2.0 前端）。
-> 本文描述当前 `main` 分支的真实实现，所有路径、函数与变量名均可在仓库中检索到；当代码与文档冲突时，以代码与 `package.json` 实际脚本为准，并回写本文。
-> 相关文档：[README.md](README.md)、[AGENTS.md](AGENTS.md)、[docs/operations/release-rollback.md](docs/operations/release-rollback.md)、[docs/basic/frontend-architecture-standard.md](docs/basic/frontend-architecture-standard.md)、[deploy/README.md](deploy/README.md)。
->
-> 文档基线（2026-12-23；2026-12-24 评审修复及 Issue #44 后复测）：已按 F01–F05 与 Wave 3（G05 缓存口径、G06-F 请求 ID 与诊断、G07 Page Agent 隔离）及评审修复（刷新失败晚到、页面直写缓存隔离、Page Agent 生命周期、拦截器旧身份静默）的实现校准并复测：`lint:check`、`test:gate`（25 files / 490 tests）、`build` 均通过。若后续代码变化，以实际代码为准并回写本文。发布/回滚相关章节（第 8–9 节与 `docs/operations/release-rollback.md`）见对应手册。
+[项目首页](README.md) · [开发指南](docs/dev/README.md) · [上传网关](upload-bff/README.md) · [发布与回滚](docs/operations/release-rollback.md)
+
+本页说明浏览器如何取得业务路由、维护登录状态、处理评分与作业文件。核对实现时请使用同一版本的 [前端清单](package.json)、[网关清单](upload-bff/package.json) 和源码。
 
 ## 1. 系统定位与技术栈
 
@@ -12,17 +10,17 @@
 
 | 维度 | 实现 | 依据 |
 | --- | --- | --- |
-| 视图 | Vue `^3.5.26` + 单文件组件（`<script setup>`） | `package.json` |
-| 构建 | Vite `^7.3.1`，产物输出到 `deploy/dist` | `vite.config.js` |
-| 路由 | Vue Router `^4.6.x`，`createWebHistory` | `src/router/index.js` |
-| 状态 | Pinia `^3.0.4`（setup store） | `src/stores/index.js` |
-| UI | Element Plus `^2.13.1` + `@element-plus/icons-vue`，按需自动导入 | `vite.config.js` |
-| 请求 | Axios `^1.13.x`，统一封装于 `src/utils/request.js` | `src/utils/request.js` |
-| 图表/导出 | ECharts 6、xlsx、spark-md5（分片哈希） | `package.json` |
-| 原子化辅助 | `unplugin-auto-import`、`unplugin-vue-components`、PageAgent | `vite.config.js`、`src/composables/usePageAgent.js` |
+| 视图 | Vue 3 + 单文件组件（`<script setup>`） | `package.json` |
+| 构建 | Vite 7，产物输出到 `deploy/dist` | `vite.config.js` |
+| 路由 | Vue Router 4，`createWebHistory` | `src/router/index.js` |
+| 状态 | Pinia 3（setup store） | `src/stores/index.js` |
+| UI | Element Plus 2 + `@element-plus/icons-vue`，按需自动导入 | `vite.config.js` |
+| 请求 | Axios 1，统一封装于 `src/utils/request.js` | `src/utils/request.js` |
+| 图表、导出与文件校验 | ECharts 6、xlsx、Web Crypto 与 `@noble/hashes`（SHA-256） | `package.json`、`src/utils/chunked-upload/fingerprint.js` |
+| 插件与实验功能 | `unplugin-auto-import`、`unplugin-vue-components`、PageAgent | `vite.config.js`、`src/composables/usePageAgent.js` |
 | 上传网关 | 独立 Node/Express 服务 `upload-bff/`（端口 3001） | `upload-bff/src/app.js` |
-| 测试 | Vitest `^1.0.0`（Node 环境），测试文件位于 `src/domain/__tests__/` | `vitest.config.js` |
-| Node | `engines: ^20.19.0 \|\| >=22.12.0`，仓库 `.nvmrc` 为 `24`；CI 使用 Node 24，本地实测 Node 24.24.0/npm 11.21.3 与 Node 26.13.1/npm 12.2.3 均通过（见 `docs/dev/ci-baseline.md`） | `package.json`、`.nvmrc` |
+| 测试 | Vitest 1（Node 环境），测试文件位于 `src/domain/__tests__/` | `vitest.config.js` |
+| Node.js | 推荐使用与 CI 一致的 Node 24。网关锁定的 `file-type` 要求 Node.js 22 及以上 | [.nvmrc](.nvmrc)、[网关锁文件](upload-bff/package-lock.json) |
 
 后端为独立的 Java 服务（`GameEvalSys-Backend`），对外路径经 nginx/Vite 代理去掉 `/api/v1` 前缀后转发。前端只负责展示与交互，**业务授权以后端为准**；前端路由/菜单权限仅用于导航与页面可见性。
 
@@ -43,7 +41,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 约定与现状：
 
 - 页面不直接创建裸 Axios 实例；业务请求统一放 `src/api/`，再复用 `src/utils/request.js`。例外：`src/api/submission.js` 为上传创建了独立的 `uploadClient`，`src/api/monitor.js` 为监控创建了独立的 `monitorService`（避免全局错误弹窗），二者仍封装在 `src/api/` 内。
-- `src/domain/` 下的模块（`auth/`、`dynamicRoutes/`、`menu/`）以纯函数/响应式状态为主，不直接发请求、不弹窗；页面与 router 调用它们。副作用仅限 `dynamicRouteMenu.js` 对 `localStorage` 的读写。
+- `src/domain/` 处理权限、动态路由、菜单、评分与作业文件规则。会话模块和菜单缓存读写本地存储。业务接口请求集中在 `src/api/`。
 - 页面私有组件/composables/config 就近放在页面目录下（例如 `src/pages/admin/user/composables/`、`src/pages/admin/project/config/`），跨页面复用再上移到 `src/components/business/` 或 `src/composables/`。
 - 没有 `src/domain/index.js` 聚合导出，按子目录显式导入。
 
@@ -56,8 +54,8 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 | `src/pages/public/` | 登录（`login/LoginPage.vue` 及 `components/`、`composables/`）、`about/`、`403/`、`404/` |
 | `src/pages/normal/` | 普通用户/评分用户：`home/HomePage.vue`、`submission/index.vue`（作业上传提交）、`scoring/list/`（打分列表）、`scoring/groups/`（项目打分） |
 | `src/pages/admin/` | 管理端：`user/`、`project/list/`、`project/edit/`、`project-group/`、`reviewer-group/`、`scoring-std/`、`submission/`、`statistic/`、`project/statistic/` |
-| `src/pages/scoring/` | `submission/index.vue`（打分提交界面，`componentCode: scoring-submission`） |
-| `src/pages/super-admin/` | `menu/`（菜单管理，含 SQL 预览）、`monitor/server/`、`monitor/online/` |
+| `src/pages/scoring/` | `submission/index.vue`（教师审阅、评分草稿与最终确认，`componentCode: scoring-submission`） |
+| `src/pages/super-admin/` | `menu/`（菜单管理，含 SQL 预览）、`monitor/server/`、`monitor/online/`、`ai-settings/`（评分辅助配置） |
 | `src/layouts/` | `MainLayout.vue`（SideBar + HeadBar + `<RouterView />` + 全局 loading/骨架屏 + PageAgent）、`PagePanel.vue`、`components/side-bar/`、`components/head-bar/`、`test/MainLayoutTemplate.vue` |
 | `src/components/common/` | 通用 UI：`data/`（`DataTableColums`、`PaginationBar`、`SearchInput`、`StatCard`、`OverviewCard`）、`form/`（`BaseForm`、`MyBtn`）、`modal/`（`BaseModal`、`BaseConfirmModal`、`SelectionModalShell` 等） |
 | `src/components/business/` | 跨页面业务组件：`ProjectCard.vue`、`project/`、`project-group/`、`user/`（表单、用户选择弹窗） |
@@ -68,7 +66,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 | `src/domain/__tests__/` | 单元/白盒/集成测试：`authPermission.test.js`、`dynamicRouteConverter*.test.js`、`menuDomain.test.js`、`auth/`（会话、刷新、routeAccess、profile 水合）、`routes/`（路由生命周期、router 集成、菜单缓存、routeMap 诊断）、`whitebox/`、`integration/` |
 | `src/router/` | `index.js`（router 实例与全局守卫）、`permission.js`（拉取/恢复/注入/卸载动态路由，导出 `injectRoutes`、`resetInjectedRoutes`、`bootstrapRoutesFromStorage`、`fetchAndInjectBackendRoutes`）、`routeMap.js`（`componentCode → 组件` 白名单 + 未知码诊断）、`modules/publicRoutes.js`（公共路由）、`modules/testRoutes.js`（历史测试路由，未被 `router/index.js` 引用） |
 | `src/stores/` | `index.js` 创建 Pinia；`modules/` 下见第 7 节 |
-| `src/api/` | `user.js`（`/auth/*` 含 `/auth/me`，以及 `/users/*`、`/admin/online-users` 等）、`menu.js`（`/admin/menus*`）、`project.js`、`project-group.js`、`reviewer-group.js`、`scoring.js`、`submission.js`（上传 + 提交业务）、`statistic.js`、`monitor.js` |
+| `src/api/` | `user.js`（`/auth/*` 含 `/auth/me`，以及 `/users/*`、`/admin/online-users` 等）、`menu.js`（`/admin/menus*`）、`project.js`、`project-group.js`、`reviewer-group.js`、`scoring.js`、`submission.js`（上传、提交与评分）、`peerRoster.js`、`aiSettings.js`、`statistic.js`、`monitor.js` |
 | `src/utils/` | `request.js`（主 axios 实例与拦截器）、`requestHandler.js`（try/catch + 提示包装）、`ConfirmBox.js`、`chunked-upload/`（`ChunkedUploader` + `hash-worker.js`）、`submission.js`、`scoringStandard.js`、`format.js`、`debounce.js` 等 |
 | `src/directives/dev.js` | `v-dev` 指令，受 `VITE_DEV_DEBUG_ENABLED` 控制，仅调试使用 |
 | `src/assets/` | 全局样式 `main.css`、`base.css`、Logo/图片 |
@@ -82,8 +80,8 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 `index.html` 加载 `src/main.js`，顺序如下：
 
 1. 引入 Element Plus 暗黑样式、`src/assets/main.css` 以及 message/message-box/loading 组件样式。
-2. 安装 Pinia（`src/stores/index.js`）与 Router（`src/router/index.js`）。
-3. 注册全局指令 `v-dev`（`src/directives/dev.js`）。
+2. 注册全局指令 `v-dev`（`src/directives/dev.js`）。
+3. 安装 Pinia，调用 `initTheme(pinia)` 同步主题，再安装 Router。
 4. 挂载 `#app`。`src/router/index.js` 在模块加载时创建 router；真正的动态路由注入发生在登录成功后或路由守卫首次命中 404 时（见第 5 节），**不在 `main.js` 中**。
 
 `vite.config.js` 要点：
@@ -101,16 +99,16 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `src/utils/request.js`、`src/api/monitor.js` | `/api/v1`；Java 接口前缀 |
 | `VITE_UPLOAD_BASE_URL` | `src/api/submission.js` | `/api/upload`；上传 BFF 前缀 |
-| `VITE_SHOW_TEST_ROUTES` | `src/router/routeMap.js` | `false`；仅 `true` 时注册测试组件码 |
+| `VITE_SHOW_TEST_ROUTES` | `src/router/routeMap.js` | `.env.development` 为 `true`，`.env.production` 为 `false`。仅开启时注册测试组件码 |
 | `VITE_USE_LOCAL_ROUTE` | `src/router/index.js` | `false`；历史兼容开关，当前业务路由始终以后端为准（无 token 时也不会从 storage 恢复业务路由） |
 | `VITE_DELAY_REQUEST` | `src/utils/request.js` | `false`；`true` 时每个请求前延迟 5 秒，仅调试用 |
 | `VITE_USE_MOCK` | `vite.config.js` | `false`；`true` 时启用 `mock/` 与 mock 插件 |
 | `VITE_DEV_DEBUG_ENABLED` | `src/directives/dev.js` | `false`；`v-dev` 调试元素开关（`.env.development` 为 `true`） |
-| `VITE_DIRECT_UPLOAD_LIMIT` | `src/pages/normal/submission/index.vue` | 默认 `10485760`（10 MiB）；直传阈值 |
-| `VITE_UPLOAD_CHUNK_SIZE` | `src/pages/normal/submission/index.vue` | 默认 `4 * 1024 * 1024`；分片大小 |
-| `VITE_UPLOAD_MERGE_TIMEOUT` | `src/pages/normal/submission/index.vue` | 默认 `5 * 60 * 1000`；合并超时 |
+| `VITE_DIRECT_UPLOAD_LIMIT` | `src/pages/normal/submission/transferSubmissionFile.js` | 默认 `10485760`（10 MiB）；直传阈值 |
+| `VITE_UPLOAD_CHUNK_SIZE` | `src/pages/normal/submission/transferSubmissionFile.js` | 默认 `4 * 1024 * 1024`；分片大小 |
+| `VITE_UPLOAD_MERGE_TIMEOUT` | `src/pages/normal/submission/transferSubmissionFile.js` | 默认 `5 * 60 * 1000`；合并超时 |
 
-仓库 `.env.template` 只列出前几项（`VITE_API_BASE_URL`、`VITE_SHOW_TEST_ROUTES`、`VITE_USE_LOCAL_ROUTE`、`VITE_DELAY_REQUEST`、`VITE_USE_MOCK`）；上传相关阈值当前使用代码默认值，需要覆盖时在本地 `.env.*` 中设置，**不要把真实密钥或生产地址写入版本库**。
+[环境变量模板](.env.template) 还包含 [Page Agent 实验开关](docs/dev/page-agent.md)。上传阈值默认由代码设置，需要覆盖时使用 `.env.development.local`。所有 `VITE_*` 值都可能暴露给浏览器，服务端密钥只在 Java 或 BFF 进程中配置。
 
 ## 5. 路由与权限模型
 
@@ -204,6 +202,7 @@ src/utils/**            axios 实例、请求辅助、分块上传、格式化�
 | `scoring-submission` | `src/pages/scoring/submission/index.vue` |
 | `super-monitor-online` / `super-monitor-server` | `src/pages/super-admin/monitor/online/index.vue` / `.../server/index.vue` |
 | `super-menu-management` | `src/pages/super-admin/menu/index.vue` |
+| `super-ai-settings` | `src/pages/super-admin/ai-settings/index.vue` |
 
 `mapComponent(componentCode, context?)` 未命中时返回带兜底标记的 `NotFound` 组件（避免运行时报错），并通过 `warnUnknownComponentCode` 输出可定位告警：仅包含 `componentCode`/`menuCode`/`routeName`/`path` 白名单字段（单字段截断 120 字符，不输出 roles/permissionCodes 或完整节点）；`routeMap.js` 另导出 `isKnownComponentCode`、`isFallbackComponent`、`warnUnknownComponentCode`。转换器会带 `{ menuCode, routeName, path }` 上下文调用 `mapComponent`；未知组件在路由 `meta` 上标记 `unknownComponent: true` 与 `componentCode`，仍落 404 兜底（mapper 返回 falsy 时回退 `RouterView` 并告警，不崩溃）。新增页面时：在 `routeMap.js` 注册 `componentCode` → 后端菜单/路由使用相同 `componentCode`；路径以 `GET /auth/routes` 返回为准。`docs/dev/routes4.json` 可作为菜单路径示例（如 `/home`、`/scoring`、`/scoring/:projectId`、`/admin/project`、`/admin/user`、`/admin/project/statistic`、`/super-admin/menu`、`/super-admin/monitor/server`），但不是权威数据源。
 
@@ -342,6 +341,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 | `loadingStore` | `loadingStore.js` | 按 key 管理加载计数与延时显示（默认 loading 延迟 200ms、骨架屏 2000ms）；`start/end/isLoading/isSkeleton` |
 | `scoreStore` | `scoreStore.js` | 评分标准与评分记录双层缓存，见 7.2 |
 | `projectStore` | `projectStore.js` | 项目详情双层缓存，见 7.2 |
+| `submissionUploads` | `submissionUploadStore.js` | 按项目保存当前标签页内的上传任务、文件和回执，见 8.1 |
 | `overViewData` | `overViewData.js` | 目前整文件被注释，占位未启用 |
 
 配套 composable：`useLoading(key, showLoadingGap, showSkeletonGap)` 包装 `loadingStore`，`requestWithLoading(fn, ...args)` 自动 start/end；`MainLayout.vue` 用默认 key `"global"` 在 `<main>` 上显示 `v-loading` 与骨架屏。`usePageAgent` 为实验性 Page Agent 隔离入口：默认关闭，仅当 `VITE_ENABLE_PAGE_AGENT === "true"` 且配置合法 `VITE_PAGE_AGENT_BASE_URL` 时才在管理员侧边栏展示入口并动态 import `page-agent`；关闭时不加载依赖、不渲染入口/测试路由、不发起外部请求（详见 `docs/dev/page-agent.md`）。
@@ -415,18 +415,20 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ## 8. 上传链路与 `upload-bff`
 
+[上传时序图](upload-bff/FLOW.md) 展示了直传与分片两条路径，以及网关签发回执和 Java 登记作业的先后关系。
+
 ### 8.1 前端上传
 
-- 页面：`src/pages/normal/submission/index.vue`（`normal-submission`）负责项目文件与答辩材料的上传、哈希、断点续传与最终提交；使用 `src/utils/chunked-upload/index.js` 的 `ChunkedUploader` 与 `hash-worker.js` 按分片计算整包和每片的 SHA-256。收到最终哈希后释放线程，无响应时回退到主线程逐片读取。
+- [学生提交页面](src/pages/normal/submission/index.vue) 负责选文件和最终提交。[传输模块](src/pages/normal/submission/transferSubmissionFile.js) 根据大小选择直传或分片。直传通过 `computeFileFingerprint` 计算 SHA-256。分片时由 [ChunkedUploader](src/utils/chunked-upload/index.js) 调用 Worker 逐片计算整包和每片的 SHA-256。等待超时或 Worker 出错时，未取消的任务回退到主线程逐片读取。
 - 上传客户端：`src/api/submission.js` 的 `uploadClient = axios.create({ baseURL: VITE_UPLOAD_BASE_URL || "/api/upload", timeout: 300000 })`，支持取消请求，请求拦截器注入 `Authorization: Bearer <token>`，响应直接返回 `response.data`，错误统一转成 `Error.message`。
-- 上传接口封装：`createUploadSession`（`POST /session`）、`checkUploadedChunks`（`GET /check`，参数 `uploadId/projectId/fileType`）、`uploadSubmissionChunk`（`POST /chunk`）、`uploadSubmissionDirect`（`POST /direct`）、`mergeSubmissionChunks`（`POST /merge`）。直传/合并返回的文件对象经 `normalizeUploadedSubmissionFile` 归一化，包含 `filePath`、`fileHash`、`size`、`receipt`（`fileReceipt`）、`receiptExpiresAt` 等字段。
+- 上传接口封装：`createUploadSession`（`POST /session`）、`checkUploadedChunks`（`GET /check`，参数 `uploadId/projectId/fileType`）、`uploadSubmissionChunk`（`POST /chunk`）、`uploadSubmissionDirect`（`POST /direct`）、`mergeSubmissionChunks`（`POST /merge`）。直传/合并返回的文件对象经 `normalizeUploadedSubmissionFile` 归一化，将 `filePath`、`fileHash`、`fileReceipt` 分别映射为 `path`、`hash`、`receipt`，并保留 `size` 和 `receiptExpiresAt`。
 - 项目新增和编辑共用作业配置。项目文件必交，答辩材料由项目的 `submissionPptMode` 控制，取值为 `REQUIRED`（必交，兼容旧项目）、`OPTIONAL`（选交）或 `DISABLED`（不收取）。`submissionRequired` 仍表示作业是否必交。
 - `src/domain/submissionFiles.js` 按本次已完成的上传生成 `POST /submissions` 请求。项目文件必须带 `fileReceipt`。选交且已选择材料时须上传成功并携带 `pptReceipt`，也可移除后提交。选交未附或不收取时省略全部 `ppt*` 字段，覆盖提交不会沿用历史答辩材料。
 - 阈值：`VITE_DIRECT_UPLOAD_LIMIT`（默认 10 MiB，超过阈值走分片）、`VITE_UPLOAD_CHUNK_SIZE`（默认 4 MiB）、`VITE_UPLOAD_MERGE_TIMEOUT`（默认 5 分钟）。
 
 同一标签页内，`submissionUploadStore` 按项目保留活跃传输和未提交回执。切换路由不会终止上传。取消任务、切换身份或退出会释放任务，回执到期后提示重试。文件和回执仅在内存中保留，刷新或关闭标签页后需重新选择文件。
 
-教师在 `/scoring/submissions` 查看批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`。保存前分片计算 SHA-256 并与详情中的哈希核对，防止重交后按旧文件名保存不同内容。
+[教师评分页面](src/pages/scoring/submission/index.vue) 在 `/scoring/submissions` 展示批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。保存草稿调用 `POST /submissions/{submissionId}/score`，确认成绩调用 `PUT /submissions/{submissionId}/score/finalize`。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`。保存前分片计算 SHA-256 并与详情中的哈希核对，防止重交后按旧文件名保存不同内容。
 
 ### 8.2 `upload-bff/` 服务
 
@@ -436,7 +438,7 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 - 存储：默认写入 `UPLOAD_DIR`。启用 `SUBMISSION_STORAGE=s3` 后写入私有桶的 `objects/v1/`，写入失败时不签发回执并保留分片。两种模式均使用 `TEMP_DIR` 保存会话与分片；`merge` 幂等（会话已 merged 直接返回）；`direct`/`merge` 返回文件元数据并签发 `fileReceipt`（JWT，需要 `FILE_RECEIPT_SECRET` 至少 32 字符，否则返回 503 `FILE_RECEIPT_SECRET_INVALID`；`FILE_RECEIPT_TTL_SECONDS` 默认 1800）。
 - 环境变量：以 `upload-bff/.env.example` 为准（`PORT`、`JAVA_BACKEND_URL`、`UPLOAD_DIR`、`TEMP_DIR`、`MAX_FILE_SIZE`、`DIRECT_UPLOAD_LIMIT`、`CHUNK_SIZE`、`RATE_LIMIT_*`、`AUTH_MODE`、`JWT_SECRET`、`FILE_RECEIPT_*`、`CORS_ORIGIN` 等）。`JAVA_BACKEND_URL`/回调队列仅旧 callback 兼容代码使用，不影响当前主链路；`upload-bff/.env` 不得提交。
 - `deploy/manual/.env.template` 将 `FILE_RECEIPT_SECRET` 留空。部署时在宿主机 `.env` 填入与 Java 配套的独立随机密钥，至少 32 字符。缺失时 BFF 的 direct/merge 返回 503。
-- 对象存储的配置和联调见 [BFF 手册](upload-bff/README.md)，部署与回退见[手动部署](deploy/manual/README.md)。
+- 本地模式下，Java 的 `AI_SUBMISSION_UPLOAD_DIR` 与 BFF 的 `UPLOAD_DIR` 必须能访问同一份附件。RustFS 模式下，Java 和 BFF 分别使用同一私有桶的只读和只写账号。即使关闭 AI，学生和教师下载原件仍依赖 Java 的读取权限。详见 [BFF 手册](upload-bff/README.md) 和[手动部署指南](deploy/manual/README.md)。
 
 ### 8.3 上传相关部署差异
 
@@ -454,9 +456,9 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 ### 9.2 CI/CD（`.github/workflows/`）
 
-当前为两段式（F02 落地后的实现，**最终命令、输入与产物校验以 `.github/workflows/*.yml`、`scripts/ci/`、`docs/dev/ci-*.md` 为准**）：
+[CI](.github/workflows/ci.yml) 负责检查与打包。[CD](.github/workflows/cd.yml) 依赖已停用的 runner，实际发布与回滚请按[手工步骤](docs/operations/release-rollback.md) 操作。
 
-- CI（`ci.yml`）：PR、`main` push、`workflow_dispatch` 触发；Node 版本来自 `.nvmrc`（24）；`npm ci` → `npm run lint:check` → `npm run test:gate` → `npm run build`；仅非 PR 且 `ref == refs/heads/main` 时写入/校验 `deploy/dist/build-meta.json`，并上传 `build-output`（保留 30 天，`if-no-files-found: error`）。PR 只做质量门禁，不产生可部署 artifact。
+- CI（`ci.yml`）：目标为 `main` 的 PR、向 `main` 推送或手动触发。前两种触发跳过纯 Markdown、`docs/**` 等变更。Node 版本来自 `.nvmrc`（24）。`npm ci` → `npm run lint:check` → `npm run test:gate` → `npm run build`；仅非 PR 且 `ref == refs/heads/main` 时写入/校验 `deploy/dist/build-meta.json`，并上传 `build-output`（保留 30 天，`if-no-files-found: error`）。PR 只做质量门禁，不产生可部署 artifact。
 - CD（`cd.yml`，**当前 self-hosted runner 已废弃、暂无替代，CD 不可执行；以下为目标配置，未在真实 runner 验证**）：`workflow_run`（CI completed）+ `workflow_dispatch`；仅可信仓库 `AleFlyX/GameEvalSys-Frontend` 的 `main` push 成功 CI run（或可信仓库 `main` 上的手工触发）可部署；`environment: production`、`concurrency: cd-production`（不取消进行中的部署）。步骤：检出可信 `main` 工具 → `scripts/ci/lib/deploy-source.mjs` 解析并校验 run/SHA → 检出触发 run 的 `head_sha` → 下载该 run 的 `build-output` 到 `deploy/cd/dist` → 校验 `git HEAD == meta.commitSha == run head_sha` 及 `repository`/`ref`/`runId` → 带 `DEPLOY_COMMIT_SHA`/`DEPLOY_RUN_ID` 执行 `docker compose up -d --build --remove-orphans` → 校验容器 `org.opencontainers.image.revision` 标签 → 写 Step Summary、宿主机 `/opt/gameevaluate-cd/deploy-history/` 与日志。`workflow_dispatch` 输入 `run_id`（留空=最新成功 main CI run）与 `commit_sha`（二次校验），用于手动部署与回滚。**当前实际发布/回滚走手工路径**（`docs/operations/release-rollback.md` 5.3/5.4），CD 恢复前置见 `docs/dev/ci-cd-alignment.md` §8。
 - 本地脚本：`npm run ci:write-build-meta`、`npm run ci:verify-build-meta`；`scripts/ci/lib/build-meta.mjs` 负责元数据生成/校验（`validateBuildMeta`/`verifyBuildMeta`）；`scripts/ci/lib/deploy-source.mjs` 校验 CI run 为可信仓库 `main` 的 `push` 成功运行（信任常量 `AleFlyX/GameEvalSys-Frontend`、`main`，fork/其他仓库无法通过）。
 
@@ -464,10 +466,12 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 | 目录 | 入口 | 构建方式 | 监听/端口 | 后端与上传 | 环境文件 |
 | --- | --- | --- | --- | --- | --- |
-| `deploy/cd/` | `docker compose up -d --build --remove-orphans`（由 CD 或人工执行） | `Dockerfile` 基于 `nginxinc/nginx-unprivileged:1.29-alpine`，仅拷贝预构建 `deploy/cd/dist` + `nginx.conf` 模板 | 容器 8080，宿主机 `8999:8080` | `/api/v1/` → `NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8899`）；SSE `/api/v1/admin/monitor/stream` 单独关闭缓冲；**无 `/api/upload/`** | `env_file: /opt/gameevaluate-cd/.env`（宿主机固定路径，参考 `deploy/runner-permission-guide.md` 与 `deploy/cd/.env.template`） |
-| `deploy/manual/` | `cd deploy/manual && cp .env.template .env && docker compose up -d --build --remove-orphans` | `Dockerfile` 在 `node:20-alpine` 中 `npm ci && npm run build`；BFF 由 `upload-bff/Dockerfile` 构建 | 前端容器 80，宿主机 `8999:80`；BFF 容器 3001，宿主机 `3001:3001` | `/api/v1/` → `NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8080`）；`/api/upload/` → `NGINX_UPLOAD_BFF_UPSTREAM`（默认 `http://gameevaluate-upload-bff:3001`）；`client_max_body_size 600m`；SSE 单独关闭缓冲 | `env_file: .env`（同时提供 Nginx 与 BFF 变量；不得提交） |
+| `deploy/cd/` | `docker compose up -d --build --remove-orphans`（当前手工执行） | `Dockerfile` 基于 `nginxinc/nginx-unprivileged:1.29-alpine`，仅拷贝预构建 `deploy/cd/dist` + `nginx.conf` 模板 | 容器 8080，宿主机 `8999:8080` | `/api/v1/` → `NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8899`）；SSE `/api/v1/admin/monitor/stream` 单独关闭缓冲；**无 `/api/upload/`** | `env_file: /opt/gameevaluate-cd/.env`（宿主机固定路径，参考 `deploy/runner-permission-guide.md` 与 `deploy/cd/.env.template`） |
+| `deploy/manual/` | [配置环境与启动](deploy/manual/README.md) | `Dockerfile` 在 `node:20-alpine` 中 `npm ci && npm run build`；BFF 由 `upload-bff/Dockerfile` 构建，注意下方 Node 版本限制 | 前端容器 80，宿主机 `8999:80`；BFF 容器 3001，宿主机 `3001:3001` | `/api/v1/` → `NGINX_BACKEND_UPSTREAM`（模板默认 `http://host.docker.internal:8080`）；`/api/upload/` → `NGINX_UPLOAD_BFF_UPSTREAM`（默认 `http://gameevaluate-upload-bff:3001`）；`client_max_body_size 600m`；SSE 单独关闭缓冲 | `env_file: .env`（仅 BFF 使用 `env_file`，Nginx 按清单接收模板所需的 `NGINX_*` 变量） |
 
-两个目录的 compose 都把 `build.context` 指向仓库根目录（`../..`），因此需在仓库根上下文构建；`image` 同为 `gameevaluate-frontend:latest`、容器名同为 `gameevaluate-frontend`、宿主机端口同为 `8999`，**同一宿主机不能同时运行 cd 与 manual 两套部署**。
+> **网关运行时兼容性**　[网关 Dockerfile](upload-bff/Dockerfile) 使用 Node 20，与锁文件中 `file-type` 的 Node.js 22 最低要求不一致。使用手动部署模板前，请在隔离环境验证镜像构建、启动与实际上传。
+
+两份 Compose 都使用仓库根目录作为前端构建上下文。`deploy/manual` 中网关的构建上下文为 `upload-bff/`。两套部署共用前端镜像名 `gameevaluate-frontend:latest`、容器名 `gameevaluate-frontend` 和宿主机端口 `8999`，**同一宿主机不能同时运行两套默认部署**。
 
 Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启动时渲染）包括 `NGINX_LISTEN_PORT`、`NGINX_SERVER_NAME`、`NGINX_REAL_IP_FROM`、`NGINX_REAL_IP_HEADER`、`NGINX_REAL_IP_RECURSIVE`、`NGINX_KEEPALIVE_TIMEOUT`、`NGINX_SERVER_TOKENS`、`NGINX_GZIP`、`NGINX_GZIP_TYPES`、`NGINX_GZIP_MIN_LENGTH`、`NGINX_BACKEND_UPSTREAM`、`NGINX_PROXY_CONNECT_TIMEOUT`、`NGINX_PROXY_SEND_TIMEOUT`、`NGINX_PROXY_READ_TIMEOUT`；manual 额外有 `NGINX_CLIENT_MAX_BODY_SIZE`、`NGINX_UPLOAD_BFF_UPSTREAM`、`NGINX_UPLOAD_PROXY_TIMEOUT`。
 
@@ -483,8 +487,8 @@ Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启
 
 ## 10. 测试与质量门禁
 
-- Vitest 配置（`vitest.config.js`）：`environment: "node"`、`globals: true`、`setupFiles: ["src/test/setup.js"]`，包含 `src/**/__tests__/*.{js,ts}`、`src/**/*.{spec,test}.{js,ts}`、`src/**/__tests__/**/*.{js,ts}`；别名 `@` → `src`；不加载 Vite 插件。
-- 现有测试：`src/domain/__tests__/`（`authPermission.test.js`、`dynamicRouteConverter.test.js`、`dynamicRouteConverter.fallback.test.js`、`menuDomain.test.js`）、`auth/`（`session.test.js`、`routeAccess.test.js`、`requestRefresh.test.js`、`userStoreProfile.test.js`）、`routes/`（`dynamicRouteLifecycle.test.js`、`dynamicRouteRouter.integration.test.js`、`menuCache.test.js`、`routeMapDiagnostics.test.js`）、`cache/`（`userCacheIsolation.test.js`，G05）、`pageAgent/`（`pageAgentIsolation.test.js`、`pageAgentRoutes.test.js`，G07）、`observability/`（`requestId.test.js`，G06-F）、`whitebox/`（权限、路由转换、菜单 normalizer/tree/view/sql）、`integration/`（`dynamicRouteIntegration.integration.test.js`、`menuModule.integration.test.js`）。BFF 测试位于 `upload-bff/test/`（Node `node --test`）。2026-12-23 集成 F03–F05 后实测 20 个测试文件 / 397 个用例；Wave 3 后实测：24 个测试文件、439 个用例全部通过（新增 42 个：缓存 16、Page Agent 12、请求 ID 14）；2026-12-24 评审修复后实测：25 个测试文件、461 个用例全部通过（新增 22 个：刷新失败晚到回归 5、页面直写缓存隔离 9、Page Agent 生命周期 8）；2026-12-24 Issue #44 后复测：25 个测试文件、490 个用例全部通过（Issue #44 新增 14 个：拦截器旧身份静默、同会话跨标签 token 轮换仍提示、同身份/缺 `_sessionEpoch` 对照等回归；此前 461 为 Wave 3 评审修复后的历史基线，其后合入的回归用例未回写该句，Issue #44 起按当前实测 490 更新）。
+- Vitest 配置（`vitest.config.js`）：`environment: "node"`、`globals: true`、`setupFiles: ["src/test/setup.js"]`，包含 `src/**/__tests__/*.{js,ts}`、`src/**/*.{spec,test}.{js,ts}`、`src/**/__tests__/**/*.{js,ts}`。别名 `@` 指向 `src`。[Vitest 配置](vitest.config.js) 单独注册 Vue 插件，评分标准组件测试使用客户端渲染转换。
+- [前端测试](src/domain/__tests__/) 覆盖会话、路由、缓存、互评、AI 评分、作业上传与下载、主题等。可用 `npm run test:unit -- submission` 定向运行文件名含 `submission` 的测试。[网关测试](upload-bff/test/) 使用 Node 测试运行器，需在网关目录单独执行。
 - 脚本（以当前 `package.json` 为准）：
   - `npm run lint:check`：ESLint 检查（无自动修复）；`npm run lint`：带 `--fix`。
   - `npm run test:unit` / `npm run test:gate`：`vitest run`（非交互）；`--if-present` 已移除，缺测试/失败会以非零退出。
@@ -496,26 +500,20 @@ Nginx 模板变量（`nginx.conf` 中使用 `${...}`，由官方 nginx 镜像启
 
 ## 11. 已知边界与后续演进
 
-需要维护者知晓的边界（F03–F05 落地后的现状）：
-
 1. **动态路由缓存与迁移**：`menuTree:v2:<role>:<id>` 按身份/版本/TTL 隔离；旧版裸 `menuTree` 数组没有身份元数据，只能迁移给当前身份一次（已知限制）。空树（合法 `[]`）视为成功并清理旧缓存，深链接落 404，不回退旧路由。
 2. **权限字段边界**：守卫/`permission.js` 支持 `permissionCodes`（any）、`permissionCodesAll`/`permissionsAll`（all）与 `roles`；但 `dynamicRouteConverter` 目前只透传后端 `permissionCodes` 与 `roles`（不生成 `permissionCodesAll`/`permissionsAll`）。若未来后端路由需要 all 语义，需扩展 converter 与后端字段。`/auth/me` 的 `permissions` 来自直接授权菜单；`/auth/routes` 会展开祖先目录，若未来给被展开的父节点配置 `componentCode`，需评估严格权限校验是否会拒绝该父路由。
 3. **profile 失败语义**：`/auth/me` 返回 401 会清理会话并跳登录；业务/网络错误保留 token 但 `profileStatus='failed'`，受保护路由重定向 `/403`（公开页仍可访问）；恢复需重新登录、刷新页面或 `refreshProfile()`。登录时 profile 失败会停留在登录页并提示。
-4. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 按会话身份隔离，登出/`clearSession`/切换/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；请求在途期间若会话身份变化（退出/切换/重新登录/多标签外部切换），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存内容为明文 localStorage，登出会清理但同机其他进程仍可能读取，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化，但按身份（namespace + epoch）隔离并在身份切换时清空；评分页直连请求（`useScoringList`、`useGroupScoringRecords`，含 `useScoringList.fetchScoringOverview` 概览）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示；拦截器同步跳过旧身份请求的非 401/业务错误通用提示（旧身份判定与 401 对齐：sid 变化，或 epoch 变化且发起时 token 未变；同会话跨标签 token 轮换不算旧身份）；其他页面（如 `HomePage`、评分提交页 `scoring/submission`、`normal/submission`、`admin/*`、`super-admin/*` 等）直连请求未捕获发起身份，旧身份成功写回与页面/调用方自身错误提示不在此静默口径内（拦截器仅跳过自身通用 toast）。详见 `docs/dev/app-cache.md`。
+4. **缓存边界（G05 已更新）**：`scoreStore`/`projectStore` 按会话身份隔离，登出/`clearSession`/切换/多标签外部退出会清空内存与全部已登记用户缓存持久化 key；`guest` 与用户命名空间严格分离，`pending-user` 仅内存；请求在途期间若会话身份变化（退出/切换/重新登录/多标签外部切换），旧身份响应不得写入当前身份缓存（`fetchScoreStandard`/`fetchProjectDetails` 晚到响应按 `SESSION_SUPERSEDED` 丢弃）。缓存内容为明文 localStorage，登出会清理但同机其他进程仍可能读取，后端授权仍是唯一安全边界；`monitor`/`upload` 独立客户端与页面局部状态不在该缓存清单内；页面局部内存缓存（如 `useScoringList` 的 `completionRateCache`）不持久化，但按身份（namespace + epoch）隔离并在身份切换时清空；评分页直连请求（`useScoringList`、`useGroupScoringRecords`，含 `useScoringList.fetchScoringOverview` 概览）在写回前校验发起身份，旧身份成功响应不覆盖当前页面数据，旧身份失败不再提示；拦截器同步跳过旧身份请求的非 401/业务错误通用提示（旧身份判定与 401 对齐：sid 变化，或 epoch 变化且发起时 token 未变；同会话跨标签 token 轮换不算旧身份）；作业提交、评分与下载另有身份校验（见 8.1）。其他页面的直连请求仍需核对各调用方的响应写回与错误提示逻辑。详见 `docs/dev/app-cache.md`。
 5. **B05 前端对齐遗留**：admin 用户表单（`src/components/business/user/user-form/UserForm.vue`、`src/pages/admin/user/components/UserMultiAddForm.vue`）仍显示 `super_admin` 选项，admin 提交被后端拒绝（HTTP 200 + `code=400`），后续应隐藏/禁用或给出明确提示；在线用户/会话页面当前仅 super-admin 菜单入口（`super-monitor-online`），admin 调接口不可踢 `super_admin` 会话；`GET /projects/{id}` 归属限制、刷新成功旧 access 立即失效、刷新失败 HTTP 200 + `code=401` 等见 5.7。
-6. **测试遗留/历史文档**：`src/router/modules/testRoutes.js` 未被引用且其中 `@/test/pages/uploadFile.vue` 不存在；`upload-bff/README.md` 落后于代码（见 8.2，建议后续同步）。`docs/dev/router.md`、`src/domain/dynamicRoutes/README.md` 已于 2026-12-23 按最终实现更新；`docs/dev/dynamic-route-plan.md` 已标注为历史方案（以实现为准）。
+6. **历史路由**　`src/router/modules/testRoutes.js` 未被当前 Router 引用。新增测试页面请核对 [routeMap.js](src/router/routeMap.js) 的测试开关与映射，参见[路由分层](docs/dev/router.md)。
 7. `deploy/cd` 不含上传代理和 BFF。`deploy/manual` 提供 BFF 及回执配置模板，部署前需填入密钥。两份 Compose 共用镜像名、容器名和端口，不能并行。
 8. **Nginx 静态回退**：两份配置均为 `try_files $uri $uri/ /index.html`，缺失的 `/assets/*` 会返回 `index.html`（HTTP 200、`text/html`）而非 404；回滚/缓存校验不能只看状态码，需比对内容与资源 hash。
 9. **CD runner 不可用**：self-hosted runner 已废弃、暂无替代；`cd.yml` 仅保留为将来配置（未在真实 runner 验证），当前发布/回滚只能手工执行（见 `docs/operations/release-rollback.md` 与 `docs/dev/ci-cd-alignment.md`）。
-10. **请求 ID 覆盖范围（G06-F）**：主 `request.js` 与 `refreshClient` 已接入 `X-Request-Id`；`src/api/monitor.js`、`src/api/submission.js` 上传客户端尚未接入。后端 filter/CORS/MDC 由并行任务 `backend-obs` 实现，合并后需联调确认 CORS 暴露响应头与日志检索。登录 401、业务错误与重登弹窗为保持既有精确文案未追加请求 ID，requestId 记录在控制台日志与 `error.requestId`。详见 `docs/dev/request-id.md`。
+10. **请求 ID**　主 `request.js` 与 `refreshClient` 会附带 `X-Request-Id`。监控和上传使用独立客户端。网关自行生成或沿用请求 ID，返回同名响应头。登录 401、业务错误与重登弹窗未直接显示请求 ID，可检查响应头和 `error.requestId`，详见[前端诊断](docs/dev/request-id.md)。
 11. **Page Agent 实验功能（G07）**：默认关闭，需 `VITE_ENABLE_PAGE_AGENT=true` 且配置合法 `VITE_PAGE_AGENT_BASE_URL` 才启用；管理端入口仅管理员可见，测试路由需同时开 `VITE_SHOW_TEST_ROUTES=true`。`page-agent@1.6.2` 与 `zod` 的审计风险未在本轮升级处理；启用前需确认端点/数据授权。详见 `docs/dev/page-agent.md`。
 
 ## 12. 相关文档
 
-- 工程规范与 Agent 约束：[AGENTS.md](AGENTS.md)
-- 发布与回滚手册：[docs/operations/release-rollback.md](docs/operations/release-rollback.md)
-- 部署说明：[deploy/README.md](deploy/README.md)、[deploy/cd/README.md](deploy/cd/README.md)、[deploy/manual/README.md](deploy/manual/README.md)、[deploy/runner-permission-guide.md](deploy/runner-permission-guide.md)
-- 架构规范与历史方案：[docs/basic/frontend-architecture-standard.md](docs/basic/frontend-architecture-standard.md)、[docs/dev/router.md](docs/dev/router.md)、[docs/dev/dynamic-route-plan.md](docs/dev/dynamic-route-plan.md)、[docs/refactor/frontend-auth-session-upgrade.md](docs/refactor/frontend-auth-session-upgrade.md)、[docs/refactor/refresh-token-httponly-cookie-migration.md](docs/refactor/refresh-token-httponly-cookie-migration.md)
-- Wave 3 专项：[docs/dev/app-cache.md](docs/dev/app-cache.md)（G05 缓存口径）、[docs/dev/page-agent.md](docs/dev/page-agent.md)（G07 Page Agent 隔离）、[docs/dev/request-id.md](docs/dev/request-id.md)（G06-F 请求 ID 与诊断）、[docs/dev/scoring-cache-guide.md](docs/dev/scoring-cache-guide.md)（历史说明，缓存口径以 app-cache.md 为准）
-- 上传链路：[upload-bff/README.md](upload-bff/README.md)、[upload-bff/FLOW.md](upload-bff/FLOW.md)、[docs/dev/upload-file/spec.md](docs/dev/upload-file/spec.md)、[docs/dev/upload-file/completion-plan.md](docs/dev/upload-file/completion-plan.md)
-- 监控：[docs/dev/frontend-monitoring-guide.md](docs/dev/frontend-monitoring-guide.md)
+- [开发指南与历史资料索引](docs/dev/README.md) · [工程规范](AGENTS.md) · [前端架构约定](docs/basic/frontend-architecture-standard.md)
+- [动态路由](docs/dev/router.md) · [用户缓存](docs/dev/app-cache.md) · [请求 ID](docs/dev/request-id.md) · [Page Agent](docs/dev/page-agent.md)
+- [上传网关与 RustFS](upload-bff/README.md) · [部署说明](deploy/README.md) · [发布与回滚](docs/operations/release-rollback.md)
