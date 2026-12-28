@@ -1,0 +1,62 @@
+name: 缺陷报告
+description: 已有功能的实际表现与预期不符
+title: "[缺陷] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请搜索相似问题。这里是公开仓库，请使用虚构数据并给截图打码。
+        不要上传真实作业、账号、令牌或完整请求头。安全漏洞请私下联系维护者。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪个环节出现问题？
+      options:
+        - 登录、菜单与权限
+        - 项目、小组与评审分配
+        - 作业上传、预览与下载
+        - 教师评分、互评与 AI 结果
+        - 统计、报表与导出
+        - 主题、布局与移动端
+        - 上传网关与前端部署
+        - 其他或不确定
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: 使用角色与环境
+      description: 如已知，请提供角色、路由、浏览器版本、设备和主题。
+      placeholder: 教师，/scoring/submissions，桌面版 Chrome，深色模式
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现？
+      description: 说明前提条件和最少操作步骤。偶发问题请注明出现频率。
+      placeholder: |
+        1. 在测试项目中打开作业评分列表。
+        2. 切换到深色模式，进入一份作业的详情页。
+        3. 展开评分依据。
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: 实际发生了什么？
+      description: 写出错误提示、影响范围，以及是否有临时解决办法。
+      placeholder: 评分依据文字和背景颜色接近，无法看清。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      placeholder: 深色模式下的文字、分数和状态标签均清晰可读。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充线索（可选）
+      description: 可附脱敏截图或录屏、窗口宽度、控制台报错摘要、HTTP 状态和业务错误码。请勿上传完整网络记录。

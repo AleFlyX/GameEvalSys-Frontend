@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 反馈后端 API 或评分任务问题
+    url: https://github.com/vanishingblank/GameEvalSys-Backend/issues/new/choose
+    about: 接口响应、评分任务、权限校验和数据存储问题请到后端仓库提交。
