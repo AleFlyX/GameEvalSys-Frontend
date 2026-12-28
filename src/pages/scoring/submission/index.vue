@@ -32,7 +32,7 @@
           <el-button @click="loadList()">重新加载</el-button>
         </div>
         <div v-else v-loading="loading" class="results">
-          <GradingTable v-if="list.length" :list="list" @view="openDetail" />
+          <GradingTable v-if="list.length" :list="list" :retrying="retrying" @view="openDetail" @retry="retryAi" />
           <el-empty v-else-if="!loading" description="没有符合条件的提交" />
         </div>
         <div v-if="total" class="pager">
@@ -48,7 +48,8 @@
     </section>
     <SubmissionGradingDetail v-else :key="record.id" :record="record" :ai-score="aiScore" :saving="saving"
       :ai-loading="aiLoading" :ai-failed="aiFailed" :draft="drafts.get(draftKey(record))"
-      @save="save" @back="back" @refresh="loadAi()" />
+      :retrying="retrying.has(record.id)" @save="save" @back="back" @reload="loadDetail()" @refresh="loadAi()"
+      @retry="retryAi(record)" />
   </div>
 </template>
 
@@ -58,10 +59,11 @@ import { useRoute, useRouter } from 'vue-router';
 import { Refresh, Search } from '@element-plus/icons-vue';
 import { projectApi } from '@/api/project';
 import { normalizeSubmissionRecord, normalizeSubmissionScore, normalizeSubmissionStats, submissionApi } from '@/api/submission';
-import { isAiScorePending } from '@/domain/submissionAiScore';
+import { isAiScorePending, isAiScoreVersionMismatch } from '@/domain/submissionAiScore';
 import { trackSessionOwner } from '@/domain/auth/session';
 import { gradingStatuses, nextProjectPage } from '@/domain/submissionGrading';
 import { useMessage } from '@/composables/useMessage';
+import { useAiScoreRetry } from './useAiScoreRetry';
 import GradingTable from './components/GradingTable.vue';
 import SubmissionGradingDetail from './components/SubmissionGradingDetail.vue';
 
@@ -93,6 +95,7 @@ let timer;
 const expired = ref(false);
 function clearReview() {
   invalidate();
+  retrying.clear();
   drafts.clear();
   projects.value = [];
   stats.value = record.value = aiScore.value = null;
@@ -100,6 +103,7 @@ function clearReview() {
   expired.value = true;
 }
 const session = trackSessionOwner(clearReview);
+const { retrying, retry } = useAiScoreRetry(session.isCurrent);
 function current(version) {
   return version === generation && session.isCurrent();
 }
@@ -153,8 +157,9 @@ async function loadAi() {
   try {
     const { data } = await submissionApi.getSubmissionAiScore(id);
     if (!current(version)) return;
+    if (data && data.submissionId !== id) throw new Error('AI 评分与当前作业不匹配');
     aiScore.value = data ? normalizeSubmissionScore(data) : null;
-    if (isAiScorePending(aiScore.value)) poll(loadAi);
+    if (isAiScorePending(aiScore.value) && !isAiScoreVersionMismatch(aiScore.value, record.value)) poll(loadAi);
   } catch {
     if (!current(version)) return;
     aiScore.value = null;
@@ -162,6 +167,43 @@ async function loadAi() {
   } finally {
     if (current(version)) aiLoading.value = false;
   }
+}
+
+function refreshAfterRetry(id) {
+  if (!session.isCurrent()) return;
+  if (activeId.value === id) return loadAi();
+  if (!activeId.value && (loading.value || list.value.some(row => row.id === id))) {
+    return loadList(!loading.value);
+  }
+}
+
+function retryAi(target) {
+  const id = target.id;
+  const detail = !!activeId.value;
+  const score = detail ? aiScore.value : target.aiSummary;
+  const visible = () => detail
+    ? activeId.value === id && record.value === target && aiScore.value === score
+    : !activeId.value && list.value.includes(target) && target.aiSummary === score;
+  if (!visible() || (detail ? saving.value : loading.value)) return;
+  if (detail && isAiScoreVersionMismatch(score, target)) return;
+  const version = generation;
+  return retry(id, score, (queued, conflict) => {
+    // 轮询、筛选或跳转已更新视图时，重新读取当前状态，避免覆盖更新的任务。
+    if (!current(version) || !visible()) return refreshAfterRetry(id);
+    if (!queued) {
+      message.warning(conflict ? '当前任务已变化或暂时无法重试，正在刷新状态。' : '未能确认 AI 评分重试结果，正在刷新状态。');
+      return refreshAfterRetry(id);
+    }
+    invalidate();
+    if (detail) {
+      aiScore.value = normalizeSubmissionScore(queued);
+      poll(loadAi);
+    } else {
+      target.aiSummary = queued;
+      poll(() => loadList(true));
+    }
+    message.success('AI 评分已重新排队');
+  });
 }
 
 async function loadDetail() {

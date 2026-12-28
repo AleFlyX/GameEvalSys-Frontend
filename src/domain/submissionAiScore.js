@@ -3,7 +3,7 @@ export const AI_SCORE_PENDING_STATUSES = ['QUEUED', 'GENERATING'];
 const STATUS_VALUES = ['QUEUED', 'GENERATING', 'READY', 'FAILED'];
 
 const ERROR_MESSAGES = {
-  AI_QUEUE_FULL: 'AI 评分排队已满，请稍后重新提交或使用人工评分。',
+  AI_QUEUE_FULL: 'AI 评分队列已满，请稍后再试或使用人工评分。',
   AI_QUOTA_EXCEEDED: '今日 AI 评分额度已用完，请使用人工评分或稍后再试。',
   AI_TIMEOUT: 'AI 评分超时，请使用人工评分。',
   AI_OUTPUT_TRUNCATED: 'AI 评分输出已截断，请使用人工评分，并联系管理员检查作业评分输出上限。',
@@ -33,11 +33,35 @@ export const resolveAiScoreState = (score) => {
 
 export const isAiScorePending = (score) => AI_SCORE_PENDING_STATUSES.includes(resolveAiScoreState(score));
 
+const validId = (id) => typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id) &&
+  (id.length < 19 || id <= '9223372036854775807');
+
+// 旧后端不返回任务编号和提交次数，只读展示原有评分。
+export const isAiScoreVersionMismatch = (score, record) => {
+  if (!score || (score.runId == null && score.submitCount == null)) return false;
+  return score.submissionId !== record.id || !Number.isInteger(score.submitCount) ||
+    score.submitCount !== record.submitCount;
+};
+
+export const canRetryAiScore = (score, submissionId = score?.submissionId) =>
+  score?.status === 'FAILED' && score.retryable === true && validId(score.runId) &&
+  validId(submissionId) && (score.submissionId == null || score.submissionId === submissionId) &&
+  !['AI_USAGE_UNKNOWN', 'AI_ACCESS_REVOKED'].includes(String(score.errorCode || '').toUpperCase());
+
+export const isQueuedRetry = (score, submissionId, previousRunId) =>
+  score?.status === 'QUEUED' && score.submissionId === submissionId &&
+  validId(score.runId) && score.runId !== previousRunId;
+
 export const hasPendingAiScore = (scores) =>
   Array.isArray(scores) && scores.some((score) => isAiScorePending(score));
 
-export const aiScoreErrorMessage = (errorCode) =>
-  ERROR_MESSAGES[String(errorCode || '').toUpperCase()] || 'AI 评分暂不可用，请使用人工评分。';
+export const aiScoreErrorMessage = (errorCode, retryable = false) => {
+  const code = String(errorCode || '').toUpperCase();
+  if (code === 'AI_SOURCE_LIMIT' && retryable) {
+    return '上次评分时文件内容超出处理限制。可以重试，也可以直接人工评分。';
+  }
+  return ERROR_MESSAGES[code] || 'AI 评分暂不可用，请使用人工评分。';
+};
 
 export const aiScoreStatusTag = (score) => {
   const state = resolveAiScoreState(score);

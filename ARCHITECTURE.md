@@ -430,6 +430,8 @@ HeadBar -> userStore.logout -> invalidateSessionEpoch -> POST /auth/logout
 
 [教师评分页面](src/pages/scoring/submission/index.vue) 在 `/scoring/submissions` 展示批量摘要。只有打开详情时才读取完整评分，以分类和指标 ID 组织依据与评分档位。采纳后可逐项改分，提交前重新核对提交次数。保存草稿调用 `POST /submissions/{submissionId}/score`，确认成绩调用 `PUT /submissions/{submissionId}/score/finalize`。评分页面和写请求通过 `trackSessionOwner` 校验登录身份。跨标签刷新同一会话的令牌可继续操作，换号后清空本页草稿、停止轮询并拦截待发写请求。学生历史、教师评分详情和作业管理共用按提交编号授权的下载接口 `GET /submissions/{submissionId}/files/{fileType}`。保存前分片计算 SHA-256 并与详情中的哈希核对，防止重交后按旧文件名保存不同内容。
 
+评分列表和详情对允许重试的失败任务显示「重试 AI 评分」。[重试逻辑](src/pages/scoring/submission/useAiScoreRetry.js) 将失败任务的字符串 `runId` 发送到 `POST /submissions/{submissionId}/ai-score/retry`，同一份作业在请求期间只能点击一次。新任务排队后沿用原有轮询，任务冲突时重新读取状态。详情按 `submitCount` 核对当前审阅的版本，若学生已覆盖提交，教师需加载最新作业才能继续。操作仅更新 AI 参考，不自动采纳，也不改动教师草稿或最终分。
+
 ### 8.2 `upload-bff/` 服务
 
 - 独立 Node/Express ESM 服务（`upload-bff/src/index.js` → `upload-bff/src/app.js`），默认端口 `3001`；`createApp()` 注册 `requestId`、`helmet`、`cors`、JSON/URL 编码解析、`morgan`、健康检查与 `/api/upload` 路由。

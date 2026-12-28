@@ -25,9 +25,13 @@
           </td>
           <td>
             <div v-if="hasResult(row)" class="summary">{{ row.aiSummary.comment || '暂无总评' }}</div>
-            <el-tag v-else size="small" effect="plain" :type="aiScoreStatusTag(row.aiSummary).type">
-              {{ aiScoreStatusTag(row.aiSummary).label }}
-            </el-tag>
+            <div v-else class="ai-state">
+              <el-tag size="small" effect="plain" :type="aiScoreStatusTag(row.aiSummary).type">
+                {{ aiScoreStatusTag(row.aiSummary).label }}
+              </el-tag>
+              <el-button v-if="canRetryAiScore(row.aiSummary, row.id)" link type="primary" :icon="RefreshRight"
+                :loading="retrying.has(row.id)" @click.stop="$emit('retry', row)">重试 AI 评分</el-button>
+            </div>
           </td>
           <td><el-tag :type="gradingStatus(row.status).type">{{ gradingStatus(row.status).label }}</el-tag></td>
           <td><b>{{ scoreText(row.finalScore) }}</b></td>
@@ -42,12 +46,15 @@
 </template>
 
 <script setup>
-import { ArrowRight } from '@element-plus/icons-vue';
+import { ArrowRight, RefreshRight } from '@element-plus/icons-vue';
 import { gradingStatus, scoreText } from '@/domain/submissionGrading';
-import { aiScoreStatusTag, resolveAiScoreState } from '@/domain/submissionAiScore';
+import { aiScoreStatusTag, canRetryAiScore, resolveAiScoreState } from '@/domain/submissionAiScore';
 
-defineProps({ list: { type: Array, required: true } });
-defineEmits(['view']);
+defineProps({
+  list: { type: Array, required: true },
+  retrying: { type: Set, default: () => new Set() },
+});
+defineEmits(['view', 'retry']);
 const hasResult = row => resolveAiScoreState(row.aiSummary) === 'READY';
 </script>
 
@@ -64,6 +71,7 @@ tbody tr:hover, tbody tr:focus-within { background: var(--el-fill-color-lighter)
 .time span { display: block; }
 .person span, .time span, .points { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
 .points strong { color: var(--link-primary); font-size: 17px; }
+.ai-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .summary { line-height: 1.65; min-width: 205px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; overflow: hidden; }
 td:last-child { white-space: nowrap; }

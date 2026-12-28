@@ -3,9 +3,11 @@ import { renderToString } from 'vue/server-renderer';
 import ElementPlus, { ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus';
 import { expect, it } from 'vitest';
 import AiScoreReference from '@/pages/scoring/submission/components/AiScoreReference.vue';
+import { normalizeSubmissionScore } from '@/api/submission';
 
-async function render(component, props) {
+async function render(component, props, inspect) {
   const app = createSSRApp(component, props).use(ElementPlus);
+  if (inspect) app.mixin({ created() { inspect(this.$.type, this.$props); } });
   app.provide(ID_INJECTION_KEY, { prefix: 0, current: 0 });
   app.provide(ZINDEX_INJECTION_KEY, { current: 0 });
   return renderToString(app);
@@ -56,4 +58,42 @@ it('无参考分时可手工打分，已确认的零分不变且不再提供暂�
   expect(final).toContain('已确认 0 分');
   expect(final).not.toContain('暂存');
   expect(final).not.toContain('请输入');
+});
+
+it('列表与详情仅对可重试的失败任务显示按钮，重试时锁定当前作业并保留教师评分', async () => {
+  const { default: Table } = await import('@/pages/scoring/submission/components/GradingTable.vue');
+  const { default: Detail } = await import('@/pages/scoring/submission/components/SubmissionGradingDetail.vue');
+  const { default: Panel } = await import('@/pages/scoring/submission/components/ScorePanel.vue');
+  const aiScore = normalizeSubmissionScore({ submissionId: '11', submitCount: 1, status: 'FAILED',
+    runId: '9007199254740993', retryable: true, errorCode: 'AI_SOURCE_LIMIT' });
+  const record = { id: '11', submitCount: 1, status: 'scored', finalScore: 0, aiSummary: aiScore };
+  const list = [record, { id: '12', aiSummary: { ...aiScore, retryable: false } }];
+  const table = await render(Table, { list, retrying: new Set(['11']) });
+  expect(table.match(/重试 AI 评分/g)).toHaveLength(1);
+  expect(table).toContain('is-loading');
+  const draft = { totalScore: 70, comment: '保留这条草稿', dimensionScores: [] };
+  // Element Plus 服务端渲染不会将 textarea 的值输出到 HTML，直接核对评分面板收到的表单。
+  const forms = [];
+  const inspect = (type, props) => { if (type === Panel) forms.push(props.form); };
+  const detail = await render(Detail, { record, draft, aiScore, retrying: true }, inspect);
+  for (const label of ['重试 AI 评分', '刷新状态', 'is-loading', '已确认 0 分']) {
+    expect(detail).toContain(label);
+  }
+  const queued = await render(Detail, { record, draft, aiScore: { ...aiScore, status: 'QUEUED' } }, inspect);
+  expect(queued).not.toContain('重试 AI 评分');
+  for (const label of ['排队中', '已确认 0 分']) expect(queued).toContain(label);
+  expect(forms).toEqual([draft, draft]);
+});
+
+it.each(['FAILED', 'QUEUED', 'READY'])('同一作业被覆盖提交时，旧详情不能操作第 2 次提交的 %s 任务', async status => {
+  const { default: Detail } = await import('@/pages/scoring/submission/components/SubmissionGradingDetail.vue');
+  const record = { id: '11', submitCount: 1, status: 'pending' };
+  const aiScore = normalizeSubmissionScore({ submissionId: '11', submitCount: 2, status, runId: '42',
+    retryable: status === 'FAILED', errorCode: 'AI_SOURCE_LIMIT', comment: '新版附件的总评' });
+  const html = await render(Detail, { record, aiScore });
+  expect(html).toContain('学生已重新提交');
+  expect(html).toContain('加载最新作业');
+  expect(html).not.toContain('重试 AI 评分');
+  expect(html).not.toContain('新版附件的总评');
+  expect(html).not.toContain('暂存');
 });
