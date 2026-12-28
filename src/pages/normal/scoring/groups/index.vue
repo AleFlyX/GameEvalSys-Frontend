@@ -2,11 +2,11 @@
   <div class="group-scoring-page">
     <section class="page-hero">
       <BaseCard class="hero-main" shadow="always">
-        <MyBtn type="link" class="back-link" @click="$router.push('/scoring')">
+        <MyBtn type="link" class="back-link" @click="$router.push(isClassroomTask ? '/home' : '/scoring')">
           <el-icon>
             <ArrowLeft />
           </el-icon>
-          返回项目列表
+          {{ isClassroomTask ? '返回首页' : '返回项目列表' }}
         </MyBtn>
 
         <div class="hero-copy">
@@ -38,6 +38,12 @@
       </BaseCard>
     </section>
 
+    <BaseCard v-if="isClassroomTask && loadState !== 'ready'">
+      <el-empty :description="loadState === 'loading' ? '正在加载互评任务' : accessMessage">
+        <MyBtn v-if="loadState === 'failed'" @click="loadProject">重新加载</MyBtn>
+      </el-empty>
+    </BaseCard>
+    <template v-else>
     <BaseCard class="toolbar-panel" shadow="always">
       <div class="toolbar-main">
         <SearchInput ref="searchBarRef" @search="handleSearch" :showAddBtn="false" size="middle" immediate :delay="200">
@@ -70,20 +76,23 @@
 
       <el-empty v-if="filteredGroups.length === 0" description="当前筛选下暂无小组数据" />
       <div v-else class="group-card-list">
-        <ScoringGroupCard :groups="filteredGroups" @score="handleScoring" @view-score="handleViewScore" />
+        <ScoringGroupCard :groups="filteredGroups" :can-score="canScoreProject"
+          @score="openScoring" @view-score="viewScore" />
       </div>
     </BaseCard>
 
-    <ScoreProject v-model:visible="showScoringFormDialog" :project-id="projectId" :project-name="projectName"
-      :group-data="selectedGroup" @refresh="handleRefresh" />
+    <ScoreProject v-if="selectedGroup" :key="selectedGroup.id" v-model:visible="showScoringFormDialog"
+      :project-id="projectId" :project-name="projectName" :group-data="selectedGroup"
+      :is-session-current="formAccess" @refresh="handleRefresh" />
     <ScoringDetails v-model:visible="showScoringDetailDialog" :selected-group="selectedGroup"
       :scoring-details="scoringDetails" :scoring-std-details="scoringStdDetails" :total-score="totalScore" />
+    </template>
   </div>
 </template>
 
 <script setup>
 import { normalizeScoringId } from '@/utils/scoringStandard';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ArrowLeft } from '@element-plus/icons-vue';
 
@@ -95,6 +104,9 @@ import ScoringGroupCard from './components/ScoringGroupCard.vue';
 
 import { useProjectStore } from '@/stores/modules/projectStore';
 import { useScoreStore } from '@/stores/modules/scoreStore';
+import { projectApi } from '@/api/project';
+import { trackSessionOwner } from '@/domain/auth/session';
+import { isOpenForScoring } from '@/domain/scoring/peerProgress';
 import { useGroupScoringProject } from './composables/useGroupScoringProject';
 import { useGroupScoringFilters } from './composables/useGroupScoringFilters';
 import { useGroupScoringRecords } from './composables/useGroupScoringRecords';
@@ -106,7 +118,24 @@ defineOptions({
 const projectStore = useProjectStore();
 const scoreStore = useScoreStore();
 const route = useRoute();
-const { groupId, openModalFromRoute, projectId, projectName, warmupProjectDetails } = useGroupScoringProject(route, projectStore);
+const { groupId, openModalFromRoute, projectId, projectName: legacyProjectName, warmupProjectDetails } =
+  useGroupScoringProject(route, projectStore);
+const isClassroomTask = computed(() => route.name === 'classroomPeerScoring');
+const classroomProject = ref(null);
+const projectName = computed(() => isClassroomTask.value ? classroomProject.value?.name || '互评项目' : legacyProjectName.value);
+const loadState = ref('loading');
+const accessMessage = ref('互评任务加载失败');
+const formAccess = ref(null);
+const canScoreProject = computed(() => !isClassroomTask.value ||
+  (loadState.value === 'ready' && isOpenForScoring(classroomProject.value)));
+let loadVersion = 0;
+const pageOwner = trackSessionOwner(() => {
+  loadVersion++;
+  resetGroups();
+  classroomProject.value = null;
+  accessMessage.value = '登录状态已变化，请返回首页重新选择任务。';
+  loadState.value = 'denied';
+});
 const {
   groupList,
   selectedGroup,
@@ -115,6 +144,7 @@ const {
   scoringDetails,
   scoringStdDetails,
   totalScore,
+  resetGroups,
   fetchGroups,
   handleScoring,
   handleViewScore,
@@ -123,6 +153,7 @@ const {
   projectId,
   projectStore,
   scoreStore,
+  isSessionCurrent: pageOwner.isCurrent,
 });
 const hasOpenedRouteModal = ref(false);
 const {
@@ -145,25 +176,90 @@ const statusTabs = computed(() => [
 const currentSectionTitle = computed(() => (activeName.value === 'scored' ? '已完成的小组' : '待处理的小组'));
 const currentSectionDescription = computed(() => (
   activeName.value === 'scored'
-    ? '这里展示已经提交过评分的小组，可继续查看详情或再次评分。'
-    : '优先完成这些尚未提交评分的小组，任务会随着提交自动刷新。'
+    ? '这里展示已经提交过评分的小组。'
+    : canScoreProject.value
+      ? '优先完成这些尚未提交评分的小组，任务会随着提交自动刷新。'
+      : '当前评分时段未开放。'
 ));
 
-const openRouteModalIfNeeded = () => {
-  if (hasOpenedRouteModal.value || !openModalFromRoute.value || !groupId.value) return;
+const findAllowedGroup = (id) => {
+  const groupId = normalizeScoringId(id);
+  return groupId ? groupList.value.find(group => normalizeScoringId(group.id) === groupId) : null;
+};
+const openScoring = (group) => {
+  if (!pageOwner.isCurrent() || !canScoreProject.value) return;
+  const allowedGroup = findAllowedGroup(group.id);
+  if (!allowedGroup) return;
+  const target = projectId.value;
+  const version = loadVersion;
+  formAccess.value = token => target === projectId.value && version === loadVersion && pageOwner.isCurrent(token);
+  handleScoring(allowedGroup);
+};
+const viewScore = (group) => {
+  if (!pageOwner.isCurrent()) return;
+  const allowedGroup = findAllowedGroup(group.id);
+  if (allowedGroup) handleViewScore(allowedGroup);
+};
 
-  const targetGroup = groupList.value.find((group) => normalizeScoringId(group.id) === groupId.value);
+const openRouteModalIfNeeded = () => {
+  if (hasOpenedRouteModal.value || !canScoreProject.value || !openModalFromRoute.value || !groupId.value) return;
+
+  const targetGroup = findAllowedGroup(groupId.value);
   if (!targetGroup) return;
 
   hasOpenedRouteModal.value = true;
-  handleScoring(targetGroup);
+  openScoring(targetGroup);
 };
 
-watch([groupList, openModalFromRoute, groupId], openRouteModalIfNeeded, { immediate: true });
+watch([groupList, openModalFromRoute, groupId, canScoreProject], openRouteModalIfNeeded, { immediate: true });
 
-onMounted(() => {
-  warmupProjectDetails();
-  fetchGroups();
+async function loadProject() {
+  const target = projectId.value;
+  const version = ++loadVersion;
+  const isCurrent = token => version === loadVersion && target === projectId.value && pageOwner.isCurrent(token);
+  resetGroups();
+  hasOpenedRouteModal.value = false;
+  if (!pageOwner.isCurrent()) return;
+  if (!isClassroomTask.value) {
+    warmupProjectDetails();
+    await fetchGroups();
+    return;
+  }
+
+  classroomProject.value = null;
+  loadState.value = target ? 'loading' : 'denied';
+  accessMessage.value = '该项目没有分配互评任务给你。';
+  if (!target) return;
+
+  try {
+    const response = await projectApi.getProjectDetail(target, isCurrent);
+    if (!isCurrent()) return;
+    if (response.code !== 200 || normalizeScoringId(response.data?.id) !== target) {
+      loadState.value = 'denied';
+      return;
+    }
+    classroomProject.value = response.data;
+    projectStore.setProjectDetails(response.data);
+    const loaded = await fetchGroups();
+    if (!isCurrent()) return;
+    loadState.value = loaded ? 'ready' : 'failed';
+    accessMessage.value = '无法读取互评小组，请重试。';
+  } catch (error) {
+    if (!isCurrent()) return;
+    const code = error?.response?.status ?? error?.code;
+    if (code === 403 || code === 404) {
+      loadState.value = 'denied';
+    } else {
+      loadState.value = 'failed';
+      accessMessage.value = '互评任务加载失败，请稍后重试。';
+    }
+  }
+}
+
+watch([projectId, isClassroomTask], loadProject, { immediate: true });
+onUnmounted(() => {
+  pageOwner.dispose();
+  resetGroups();
 });
 </script>
 

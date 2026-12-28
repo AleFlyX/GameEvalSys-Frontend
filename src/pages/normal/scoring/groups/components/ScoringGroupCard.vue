@@ -13,7 +13,7 @@
       <el-tag effect="light" round :type="getScoreStatusTag(group.scoreStatus)">
         {{ formatScoreStatus(group.scoreStatus) }}
       </el-tag>
-      <el-button type="primary" @click="handleScoring(group)">
+      <el-button v-if="canScore" type="primary" @click="handleScoring(group)">
         {{ group.scoreStatus === 'scored' ? '重新评分' : group.scoreStatus === 'unknown' ? '进入评分' : '开始评分' }}
       </el-button>
       <el-button v-if="group.scoreStatus === 'scored'" @click="handleViewScore(group)">
@@ -29,6 +29,10 @@ defineProps({
   groups: {
     type: Array,
     required: true
+  },
+  canScore: {
+    type: Boolean,
+    default: true,
   },
   filterStatus: {
     type: String,

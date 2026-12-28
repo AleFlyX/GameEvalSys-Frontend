@@ -1,5 +1,9 @@
 import { normalizeScoringId } from '@/utils/scoringStandard';
 
+export function isOpenForScoring(project) {
+  return project?.status === 'ongoing' && project.isEnabled !== false;
+}
+
 // /groups 已按当前项目和评分人过滤。成员与仅评审者使用同一套计算。
 export function scoringProgress(groups, records) {
   const targets = new Set(groups.map(group => normalizeScoringId(group.id)).filter(Boolean));

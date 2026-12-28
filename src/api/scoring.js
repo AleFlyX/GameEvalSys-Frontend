@@ -107,8 +107,8 @@ export const getScoringStandardsOverview = () => {
  * @param {number} scores[].score 指标打分值
  * @return {Promise}
  */
-export const submitScoring = (params) => {
-  return service.post(`/scoring/records`, params);
+export const submitScoring = (params, isSessionCurrent) => {
+  return service.post(`/scoring/records`, params, { isSessionCurrent });
 };
 
 /**
@@ -117,9 +117,9 @@ export const submitScoring = (params) => {
  * @param {*} groupId
  * @returns
  */
-export const getScoringRecord = (groupId, projectId) => {
+export const getScoringRecord = (groupId, projectId, isSessionCurrent) => {
   // return service.get(`/scoring/records/${groupId}/${projectId}`);
-  return service.get(`/scoring/records`, { params: { projectId: projectId, groupId: groupId } });
+  return service.get(`/scoring/records`, { params: { projectId, groupId }, isSessionCurrent });
 };
 
 /**
@@ -127,8 +127,8 @@ export const getScoringRecord = (groupId, projectId) => {
  * @param {*} params
  * @returns
  */
-export const getProjectScoringRecds = (projectId, params = { page: 1, size: 10 }) => {
-  return service.get(`/projects/${projectId}/records`, { params })
+export const getProjectScoringRecds = (projectId, params = { page: 1, size: 10 }, isSessionCurrent) => {
+  return service.get(`/projects/${projectId}/records`, { params, isSessionCurrent })
 }
 
 /**

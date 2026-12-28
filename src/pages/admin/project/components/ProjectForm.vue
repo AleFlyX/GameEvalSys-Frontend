@@ -1,6 +1,7 @@
 <template>
   <div class="project-form-wrapper">
-    <el-form ref="baseFormRef" :rules="projectFormRules" :model="formData" style="width: 600px" status-icon
+    <el-form ref="baseFormRef" :rules="projectFormRules" :model="formData" :disabled="disabled"
+      style="width: min(600px, 100%)" status-icon
       label-width="auto">
 
       <el-form-item label="项目名称" prop="name">
@@ -66,7 +67,7 @@
         </el-alert>
       </div>
 
-      <el-form-item v-if="!editMode" label="项目内受评分的小组" prop="groupIds">
+      <el-form-item v-if="usesLegacyRoster" label="项目内受评分的小组" prop="groupIds">
         <div class="group-selector-field">
           <div class="group-selector-actions">
             <el-button type="primary" plain @click="groupSelectionVisible = true">
@@ -95,7 +96,7 @@
       </el-select>
     </el-form-item> -->
 
-      <el-form-item v-if="!editMode" ref="reviewerGroupChoiceRef" label="评审团" prop="reviewerGroupId" @click="showInfo">
+      <el-form-item v-if="usesLegacyRoster" ref="reviewerGroupChoiceRef" label="评审团" prop="reviewerGroupId" @click="showInfo">
         <el-select ref="reviewerGroupsSelectRef" v-model="formData.reviewerGroupId" placeholder="选择参与评分该项目的评审团"
           :loading="loadingReviewerGps" filterable remote :clearable="!editMode" :remote-method="getReviewerGroupList"
           debounce="500" :prefix-icon="Search" popper-class="reviewer-groups-select-popper"
@@ -112,7 +113,7 @@
 
     </el-form>
 
-    <ProjectGroupSelectionModal v-if="!editMode" :visible="groupSelectionVisible" :selected-ids="formData.groupIds"
+    <ProjectGroupSelectionModal v-if="usesLegacyRoster" :visible="groupSelectionVisible" :selected-ids="formData.groupIds"
       :selected-groups="selectedGroupDetails" @update:visible="groupSelectionVisible = $event"
       @confirm="handleGroupSelectionConfirm" />
   </div>
@@ -154,8 +155,11 @@ const props = defineProps({
   editMode: {
     type: Boolean,
     default: false
-  }
+  },
+  legacyRoster: { type: Boolean, default: true },
+  disabled: Boolean,
 })
+const usesLegacyRoster = computed(() => !props.editMode && props.legacyRoster);
 
 const message = useMessage();
 const PAGE_SIZE = 10

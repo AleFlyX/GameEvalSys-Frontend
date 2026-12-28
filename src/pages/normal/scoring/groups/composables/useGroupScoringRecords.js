@@ -8,14 +8,9 @@ import { getProjectGroups } from '@/api/project-group';
 import { ScoringApi } from '@/api/scoring';
 import { isSessionSupersededError } from '@/domain/auth/session';
 import {
-  assertSameCacheIdentity,
   isSameCacheIdentity,
   resolveCacheIdentity,
 } from '@/domain/cache/userCacheScope';
-
-const SUPERSEDED_RECORD_MESSAGE = '会话已变更，忽略过期的评分记录响应';
-const SUPERSEDED_GROUP_MESSAGE = '会话已变更，忽略过期的小组列表响应';
-const SUPERSEDED_DETAIL_MESSAGE = '会话已变更，忽略过期的评分详情响应';
 
 /**
  * 页面数据流：小组列表、评分记录缓存、详情弹窗和刷新行为。
@@ -24,7 +19,7 @@ const SUPERSEDED_DETAIL_MESSAGE = '会话已变更，忽略过期的评分详情
  * @param {ReturnType<typeof import('@/stores/modules/projectStore').useProjectStore>} options.projectStore
  * @param {ReturnType<typeof import('@/stores/modules/scoreStore').useScoreStore>} options.scoreStore
  */
-export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) => {
+export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore, isSessionCurrent }) => {
   const groupList = ref([]);
   const selectedGroup = ref(null);
   const showScoringFormDialog = ref(false);
@@ -35,11 +30,25 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
 
   const groupIds = ref(new Set());
   const scoredGroups = ref([]);
+  let requestVersion = 0;
+  let detailVersion = 0;
 
   const resetScoreDetails = () => {
     scoringDetails.value = [];
     scoringStdDetails.value = {};
     totalScore.value = 0;
+  };
+
+  const resetGroups = () => {
+    requestVersion++;
+    detailVersion++;
+    groupList.value = [];
+    groupIds.value = new Set();
+    scoredGroups.value = [];
+    selectedGroup.value = null;
+    showScoringFormDialog.value = false;
+    showScoringDetailDialog.value = false;
+    resetScoreDetails();
   };
 
   const applyRecordDetails = (recordData) => {
@@ -78,14 +87,12 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     });
   };
 
-  const fetchScoringRecords = async (groups) => {
-    if (!projectId.value) return;
-
-    // 捕获请求发起时的缓存身份（含 session epoch）；晚到的旧会话响应不得写入当前缓存
-    const requestIdentity = resolveCacheIdentity();
+  const fetchScoringRecords = async (groups, targetProjectId, requestIdentity, isCurrent) => {
     try {
-      const recordList = await loadScoringRecords(projectId.value, requestIdentity);
-      assertSameCacheIdentity(requestIdentity, SUPERSEDED_RECORD_MESSAGE);
+      const recordList = isSessionCurrent
+        ? await loadScoringRecords(targetProjectId, requestIdentity, isCurrent)
+        : await loadScoringRecords(targetProjectId, requestIdentity);
+      if (!isCurrent()) return;
       groupList.value = groups.map((group) => ({
         ...group,
         scoreStatus: 'not_scored',
@@ -100,7 +107,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     } catch (error) {
       if (isSessionSupersededError(error)) return;
       // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
-      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
+      if (!isCurrent()) return;
       // 小组来自已通过服务端鉴权的列表。历史读取失败时保留入口，但不推断完成状态。
       groupList.value = groups.map(group => ({ ...group, scoreStatus: 'unknown' }));
       ElMessage.error(`获取评分记录失败: ${error.message || error}`);
@@ -108,49 +115,57 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
   };
 
   const fetchGroups = async () => {
-    if (!projectId.value) return;
+    const targetProjectId = projectId.value;
+    if (!targetProjectId || (isSessionCurrent && !isSessionCurrent())) return false;
 
-    // 捕获请求发起时的缓存身份（含 session epoch）；旧会话响应不得覆盖当前页面数据
+    const version = ++requestVersion;
     const requestIdentity = resolveCacheIdentity();
+    const isCurrent = (token) => version === requestVersion && targetProjectId === projectId.value &&
+      (isSessionCurrent ? isSessionCurrent(token) : isSameCacheIdentity(requestIdentity, resolveCacheIdentity()));
     try {
-      const response = await getProjectGroups(projectId.value);
-      assertSameCacheIdentity(requestIdentity, SUPERSEDED_GROUP_MESSAGE);
-      if (response.code !== 200 || !response.data) return;
+      const response = isSessionCurrent
+        ? await getProjectGroups(targetProjectId, { isSessionCurrent: isCurrent })
+        : await getProjectGroups(targetProjectId);
+      if (!isCurrent() || response.code !== 200 || !Array.isArray(response.data)) return false;
 
-      await fetchScoringRecords(response.data);
+      await fetchScoringRecords(response.data, targetProjectId, requestIdentity, isCurrent);
+      return isCurrent();
     } catch (error) {
-      if (isSessionSupersededError(error)) return;
-      // 请求发起后已切换账号/登出：旧身份的失败不提示给当前用户
-      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
-      ElMessage.error(`获取小组列表失败: ${error.message || error}`);
-      console.error('Error fetching groups:', error);
+      if (!isSessionSupersededError(error) && isCurrent()) {
+        ElMessage.error(`获取小组列表失败: ${error.message || error}`);
+      }
+      return false;
     }
   };
 
   const handleScoring = (row) => {
+    detailVersion++;
     selectedGroup.value = row;
     showScoringFormDialog.value = true;
   };
 
   const handleViewScore = async (row) => {
+    const version = ++detailVersion;
     selectedGroup.value = row;
     resetScoreDetails();
 
-    const currentProjectId = normalizeScoringId(row.projectId || projectId.value);
+    const currentProjectId = projectId.value;
     const currentGroupId = normalizeScoringId(row.id);
     // 捕获发起查看请求时的缓存身份（含 session epoch）；晚到的旧会话响应不得回写缓存
     const requestIdentity = resolveCacheIdentity();
+    const isCurrent = (token) => version === detailVersion && currentProjectId === projectId.value &&
+      (isSessionCurrent ? isSessionCurrent(token) : isSameCacheIdentity(requestIdentity, resolveCacheIdentity()));
 
     try {
       const [cachedRecord, projectDetail] = await Promise.all([
         Promise.resolve(scoreStore.getScoringRecordsCache(currentProjectId, currentGroupId)),
         projectStore.fetchProjectDetails(currentProjectId),
       ]);
-      assertSameCacheIdentity(requestIdentity, SUPERSEDED_DETAIL_MESSAGE);
+      if (!isCurrent()) return;
 
       const stdId = projectDetail?.standardId;
       const standardDetail = stdId ? await scoreStore.fetchScoreStandard(stdId) : {};
-      assertSameCacheIdentity(requestIdentity, SUPERSEDED_DETAIL_MESSAGE);
+      if (!isCurrent()) return;
       scoringStdDetails.value = standardDetail;
 
       if (cachedRecord) {
@@ -159,8 +174,10 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
         return;
       }
 
-      const response = await ScoringApi.getScoringRecord(currentGroupId, currentProjectId);
-      assertSameCacheIdentity(requestIdentity, SUPERSEDED_DETAIL_MESSAGE);
+      const response = isSessionCurrent
+        ? await ScoringApi.getScoringRecord(currentGroupId, currentProjectId, isCurrent)
+        : await ScoringApi.getScoringRecord(currentGroupId, currentProjectId);
+      if (!isCurrent()) return;
       const recordData = response?.data || {};
       applyRecordDetails(recordData);
 
@@ -172,7 +189,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
       // 旧会话响应直接丢弃：不提示、不写缓存、不打开详情弹窗
       if (isSessionSupersededError(error)) return;
       // 请求发起后已切换账号/登出：旧身份的失败不提示，也不打开详情弹窗
-      if (!isSameCacheIdentity(requestIdentity, resolveCacheIdentity())) return;
+      if (!isCurrent()) return;
       resetScoreDetails();
       ElMessage.error(`获取评分详情失败: ${error.message || error}`);
       console.error('Error fetching scoring details:', error);
@@ -194,6 +211,7 @@ export const useGroupScoringRecords = ({ projectId, projectStore, scoreStore }) 
     scoringDetails,
     scoringStdDetails,
     totalScore,
+    resetGroups,
     fetchGroups,
     handleScoring,
     handleViewScore,

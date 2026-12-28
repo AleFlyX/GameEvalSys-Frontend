@@ -37,8 +37,9 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, onUnmounted, watch } from 'vue';
 import { ScoringApi } from '@/api/scoring';
+import { isSessionSupersededError } from '@/domain/auth/session';
 import { useProjectStore } from '@/stores/modules/projectStore';
 import { useScoreStore } from '@/stores/modules/scoreStore';
 import { ElMessage } from 'element-plus';
@@ -57,7 +58,11 @@ const props = defineProps({
   groupId: {
     type: [String, Number],
     default: 0
-  }
+  },
+  isSessionCurrent: {
+    type: Function,
+    default: null,
+  },
 });
 
 const emit = defineEmits(['update:visible', 'refresh', 'submit']);
@@ -65,6 +70,8 @@ const emit = defineEmits(['update:visible', 'refresh', 'submit']);
 const baseFormRef = ref(null);
 const { isLoading: submitLoading, start: startSubmitLoading, end: endSubmitLoading } = useLoading('scoringGroupForm:submit');
 const indicators = ref([]);
+let mounted = true;
+onUnmounted(() => { mounted = false; });
 const formData = ref({
   scores: [],
   remark: ''
@@ -123,18 +130,24 @@ const formatIndicatorDescription = (indicator) => {
 
 // 获取打分标准详情
 const fetchScoringStandard = async () => {
-  if (!props.projectId) {
+  const targetProjectId = normalizeScoringId(props.projectId);
+  const isCurrent = () => mounted && targetProjectId === normalizeScoringId(props.projectId) &&
+    (!props.isSessionCurrent || props.isSessionCurrent());
+  if (!isCurrent()) return;
+  if (!targetProjectId) {
     setDefaultIndicators();
     return;
   }
 
   try {
     // 1) 先拿项目详情（优先命中缓存），再取 standardId
-    const projectDetail = await projectStore.fetchProjectDetails(props.projectId);
+    const projectDetail = await projectStore.fetchProjectDetails(targetProjectId);
+    if (!isCurrent()) return;
     const standardId = normalizeScoringId(projectDetail?.standardId);
     if (standardId) {
       // 2) 再拿标准详情（优先命中缓存）
       const standardDetail = await scoreStore.fetchScoreStandard(standardId);
+      if (!isCurrent()) return;
       const standardIndicators = getIndicatorsFromStandard(standardDetail);
       if (standardIndicators.length) {
         indicators.value = standardIndicators;
@@ -146,6 +159,7 @@ const fetchScoringStandard = async () => {
       setDefaultIndicators();
     }
   } catch (error) {
+    if (!isCurrent()) return;
     console.error('Error fetching scoring standard:', error);
     setDefaultIndicators();
   }
@@ -189,8 +203,12 @@ const setDefaultIndicators = () => {
 
 // 处理提交
 const handleSubmit = async () => {
-  // 验证所有指标都已填写
-  console.log('handleSubmit - formData.scores:', formData.value.scores);
+  const projectId = normalizeScoringId(props.projectId);
+  const groupId = normalizeScoringId(props.groupId);
+  const sessionIsCurrent = props.isSessionCurrent;
+  const isCurrent = token => mounted && projectId === normalizeScoringId(props.projectId) &&
+    groupId === normalizeScoringId(props.groupId) && (!sessionIsCurrent || sessionIsCurrent(token));
+  if (!projectId || !groupId || !isCurrent()) return;
 
   if (!formData.value.scores || formData.value.scores.length === 0) {
     ElMessage.error('未初始化打分指标');
@@ -199,13 +217,13 @@ const handleSubmit = async () => {
 
   const allScoresFilled = formData.value.scores.every(score => score !== null && score !== undefined && score !== '');
   if (!allScoresFilled) {
-    console.log('handleSubmit - 有指标未评分');
     ElMessage.error('请为所有指标评分');
     return Promise.reject(new Error('Validation failed: not all indicators scored')); // 阻止提交并抛出错误
   }
 
   // 验证表单其他字段
   const valid = await baseFormRef.value?.validate().catch(() => false);
+  if (!isCurrent()) return;
   if (!valid) {
     ElMessage.error('请填写所有必填项');
     return Promise.reject(new Error('Validation failed: form validation failed')); // 阻止提交并抛出错误
@@ -219,15 +237,14 @@ const handleSubmit = async () => {
     }));
 
     const response = await ScoringApi.submitScoring({
-      projectId: props.projectId,
-      groupId: props.groupId,
+      projectId,
+      groupId,
       scores: scores,
       remark: formData.value.remark
-    });
+    }, isCurrent);
+    if (!isCurrent()) return;
 
     if (response.code === 200) {
-      const projectId = normalizeScoringId(props.projectId);
-      const groupId = normalizeScoringId(props.groupId);
       // 提交成功后失效当前小组评分缓存，避免查看详情读到旧数据
       scoreStore.clearScoringRecordsCache(projectId, groupId);
 
@@ -245,8 +262,9 @@ const handleSubmit = async () => {
       ElMessage.error(response.message || '打分失败');
     }
   } catch (error) {
+    if (isSessionSupersededError(error) || !isCurrent()) return;
     ElMessage.error('打分失败: ' + (error?.message || error));
-    console.error('Error submitting scoring:', error);
+    throw error;
   } finally {
     endSubmitLoading();
   }
@@ -254,11 +272,6 @@ const handleSubmit = async () => {
 defineExpose({
   submit: handleSubmit
 })
-
-watch(formData.value, (newVal) => {
-
-  console.log('ScoreChange', newVal.scores)
-});
 
 watch(() => props.projectId, () => {
   fetchScoringStandard();

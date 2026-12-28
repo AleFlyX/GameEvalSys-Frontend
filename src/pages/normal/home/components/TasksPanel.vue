@@ -9,7 +9,8 @@
           当前没有待处理任务
         </div>
         <BaseCard v-for="task in pendingTasks" :key="task.id" variant="soft" interactive
-          @click="JumpToScoring(task.id)">
+          role="button" tabindex="0" @click="emit('select', task.id)"
+          @keydown.enter.prevent="emit('select', task.id)" @keydown.space.prevent="emit('select', task.id)">
           <div class="task-item">
             <span class="task-dot"></span>
             <div class="task-content">
@@ -25,38 +26,13 @@
 
 <script setup>
 import BaseCard from '@/components/common/data/BaseCard.vue';
-import { useRouter } from 'vue-router';
-import { normalizeScoringId } from '@/utils/scoringStandard';
-const props = defineProps({
+defineProps({
   pendingTasks: {
     type: Array,
     default: () => []
-  },
-  focusProjectName: {
-    type: String,
-    default: '暂无项目'
-  },
-  focusProjectId: {
-    type: [String, Number],
-    default: null
   }
 });
-
-const router = useRouter();
-const JumpToScoring = (target) => {
-  const projectId = normalizeScoringId(props.focusProjectId);
-  const groupId = normalizeScoringId(target);
-  if (!projectId || !groupId) return;
-  router.push({
-    name: 'projectScoring',
-    params: { projectId },
-    query: {
-      projectName: props.focusProjectName,
-      groupId,
-      openModal: true,
-    }
-  });
-};
+const emit = defineEmits(['select']);
 </script>
 
 <style scoped>
