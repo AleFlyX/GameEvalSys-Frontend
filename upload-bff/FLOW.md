@@ -1,68 +1,63 @@
-前端哈希/断点续传、BFF 鉴权限流、直传/分片、合并存储、文件元数据返回、Java 最终业务提交。
+# 作业上传与提交
+
+[上传网关](README.md) · [接口字段](README.md#上传接口) · [故障排查](README.md#故障排查) · [前端架构](../ARCHITECTURE.md)
+
+浏览器先把每份附件交给上传网关，取得对应的签名回执。所有必需的附件就绪后，浏览器再向 Java 服务登记整份作业。**收到文件回执后仍需提交作业，提交成功以 Java 返回的业务结果为准。**
+
+## 正常流程
+
+下图省略了代理前缀。发往网关的请求带 `/api/upload`，发往 Java 的请求带 `/api/v1`，代理会去除后者。默认配置下，10 MiB 及以下的文件走直传，超过阈值的文件按 4 MiB 分片。
 
 ```mermaid
-flowchart TD
-  Start["学生选择项目文件 / PPT"] --> FEHash["前端 Worker 计算 fileHash 与 chunkHash"]
-  FEHash --> SizeDecision{"文件是否小于 directUploadLimit?"}
+sequenceDiagram
+    participant Web as 浏览器
+    participant BFF as 上传网关
+    participant Store as 本地目录或私有桶
+    participant API as Java 服务
 
-  SizeDecision -- "是：小文件" --> DirectReq["POST /api/upload/direct"]
-  SizeDecision -- "否：大文件" --> CheckReq["GET /api/upload/check"]
-
-  CheckReq --> AuthCheck{"BFF 鉴权 / 限流通过?"}
-  DirectReq --> AuthCheck
-
-  AuthCheck -- "否" --> Reject["返回 401 / 429 / 400"]
-  AuthCheck -- "是" --> UploadMode{"上传模式"}
-
-  UploadMode -- "direct" --> DirectValidate["校验 projectId / fileType / 扩展名 / 大小 / Magic Number"]
-  DirectValidate --> DirectStore["写入本地目录或 S3 私有桶"]
-  DirectStore --> Done["返回文件元数据与签名回执"]
-
-  UploadMode -- "chunked" --> ChunkStats["读取 temp 中已上传分片"]
-  ChunkStats --> Missing["返回 uploadedChunks / missingChunks"]
-  Missing --> UploadChunks["前端并发上传缺失分片 POST /api/upload/chunk"]
-  UploadChunks --> ChunkValidate["校验分片索引 / chunkHash / 大小 / 第 0 片 Magic Number"]
-  ChunkValidate --> SaveChunk["保存 chunk-xxxxx.part 到 temp/chunks/uploadId 目录"]
-  SaveChunk --> AllChunks{"所有分片上传完成?"}
-  AllChunks -- "否" --> UploadChunks
-  AllChunks -- "是" --> MergeReq["POST /api/upload/merge"]
-
-  MergeReq --> MergeValidate["校验 fileHash / totalChunks / fileType / projectId"]
-  MergeValidate --> MissingCheck{"是否存在缺失分片?"}
-  MissingCheck -- "是" --> MissingError["返回 400 + missingChunks"]
-  MissingCheck -- "否" --> MergeFile["按索引顺序合并"]
-  MergeFile --> SizeCheck["校验大小及 SHA-256，再完成本地或 S3 写入"]
-  SizeCheck --> CleanChunks["持久化签名回执后清理分片"]
-  CleanChunks --> Done
-
-  Done --> Submit["前端完成所需上传后 POST /submissions"]
-  Submit --> JavaRecord["Java 侧登记完整提交记录"]
-  JavaRecord --> Closed["上传业务闭环完成"]
-
-  Reject --> EndFail["用户修正后重试"]
-  MissingError --> CheckReq
-
-  class Start actor;
-  class FEHash,DirectReq,CheckReq,UploadChunks,MergeReq core;
-  class AuthCheck,UploadMode,SizeDecision,AllChunks,MissingCheck control;
-  class ChunkStats,Missing,JavaRecord data;
-  class DirectValidate,ChunkValidate,MergeValidate,SizeCheck runtime;
-  class DirectStore,SaveChunk,MergeFile,CleanChunks,Done,Submit,Closed runtime;
-  class Reject,MissingError,EndFail risk;
-
-  classDef actor fill:#FFCC99,stroke:#CC6600,color:#333333;
-  classDef core fill:#CCFFFF,stroke:#0066CC,color:#333333;
-  classDef runtime fill:#CCFFCC,stroke:#009966,color:#333333;
-  classDef control fill:#FFFFCC,stroke:#CC6600,color:#333333;
-  classDef data fill:#CCCCFF,stroke:#663399,color:#333333;
-  classDef risk fill:#FFCCCC,stroke:#CC3333,color:#333333;
-  classDef neutral fill:#FFFFFF,stroke:#999999,color:#333333;
+    loop 项目文件和本次附带的答辩材料
+        alt 文件大小不超过直传阈值
+            Web->>Web: 计算文件 SHA-256
+            Web->>BFF: POST /direct
+            BFF->>BFF: 核对文件大小、签名和摘要
+        else 需要分片
+            Web->>Web: 计算整包和每片的 SHA-256
+            Web->>BFF: POST /session
+            BFF-->>Web: 新建或复用会话，返回 uploadId
+            Web->>BFF: GET /check
+            BFF-->>Web: 返回已上传和缺失的分片索引
+            loop 仅补传缺失的分片
+                Web->>BFF: POST /chunk
+                BFF-->>Web: 返回已上传索引
+            end
+            Web->>BFF: POST /merge
+            BFF->>BFF: 按索引合并，核对大小和整包摘要
+        end
+        BFF->>Store: 写入完整文件
+        Store-->>BFF: 写入成功
+        BFF->>BFF: 保存回执，清理已合并的分片
+        BFF-->>Web: 返回文件信息、签名回执和到期时间
+    end
+    Web->>API: POST /submissions
+    API->>API: 校验权限、项目规则与回执
+    API-->>Web: 返回作业提交结果
 ```
 
-**Diagram Quick Read**
+网关对每次上传请求执行鉴权和限流。分片会话按用户标识隔离，分片必须匹配会话元数据、序号与大小。第 0 片还会检查文件签名。前端可以并发上传缺失分片，网关按序合并。
 
-- 主路径：前端算哈希，根据大小选择 `direct` 或 `chunked`，BFF 完成校验、存储并返回签名回执，所需文件上传完成后，前端调用 Java 提交接口登记完整记录。
-- 断点续传：`/check` 以 `uploadId` 查询已存在分片，只上传缺失分片。
-- 闭环标准：最终提交接口成功登记业务元数据。
-- 关键异常：缺分片返回 `400 + missingChunks`，存储故障返回 503 并保留分片，用户可重试。
-- 当前边界：BFF 负责文件流、校验、存储并返回文件元数据；Java 负责提交记录、业务状态和后续评分链路。
+## 中断之后
+
+| 中断位置 | 下一步 |
+| --- | --- |
+| 切换页面 | 同一标签页内的 [Pinia 上传任务](../src/stores/modules/submissionUploadStore.js) 继续执行。切回原项目可查看进度 |
+| 刷新或关闭标签页 | 重新选择文件。文件和分片布局不变、仍为同一用户和项目时，`/session` 可复用网关保留的未完成会话 |
+| 合并时发现缺片 | 查看 400 响应的 `details[].missingChunks`，或调用 `/check` 核对进度，补齐后重试 `/merge` |
+| 对象写入失败 | 网关返回 503，保留分片。存储恢复后可重试合并，写入成功前不会签发回执 |
+| 合并成功但响应丢失 | 使用原 `uploadId` 再次调用 `/merge` 可取得已保存的结果。会话和临时文件保存在网关本地，多实例部署需将会话路由到原实例 |
+| 回执过期或作业登记失败 | 当前页面在回执过期时提示重试上传。若 Java 拒绝提交，先检查业务错误和项目规则。网关写入成功的文件可能仍未被作业记录引用 |
+
+## 提交后
+
+[提交参数](../src/domain/submissionFiles.js) 始终包含项目文件回执 `fileReceipt`。答辩材料按项目设定为必交、选交或不收取。附带时使用独立的 `pptReceipt`，重交时省略选交材料会清除旧引用。
+
+学生或教师查看记录后，通过 Java 的 `GET /submissions/{submissionId}/files/{fileType}` 下载授权附件。浏览器保存前核对文件大小和摘要，避免把重交后的内容保存成旧版本。网关与 Java 如何共享目录或私有桶，见[文件存储](README.md#文件存储)。
