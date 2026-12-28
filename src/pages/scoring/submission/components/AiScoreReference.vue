@@ -18,7 +18,11 @@
       </template>
       <div v-else class="notice" role="status">
         <p>{{ notice }}</p>
-        <el-button v-if="!loading" size="small" @click="$emit('refresh')">刷新状态</el-button>
+        <div v-if="!loading" class="actions">
+          <el-button v-if="canRetry" type="primary" :icon="RefreshRight" :loading="retrying" :disabled="busy"
+            @click="$emit('retry')">重试 AI 评分</el-button>
+          <el-button :disabled="retrying" @click="$emit('refresh')">刷新状态</el-button>
+        </div>
       </div>
     </section>
     <section v-if="groups.length" class="sheet">
@@ -67,24 +71,25 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { ArrowRight } from '@element-plus/icons-vue';
-import { aiScoreErrorMessage, aiScoreStatusTag, resolveAiScoreState } from '@/domain/submissionAiScore';
+import { ArrowRight, RefreshRight } from '@element-plus/icons-vue';
+import { aiScoreErrorMessage, aiScoreStatusTag, canRetryAiScore, resolveAiScoreState } from '@/domain/submissionAiScore';
 import { groupDimensions, scoreText } from '@/domain/submissionGrading';
 
 const props = defineProps({
   score: { type: Object, default: null },
   adjustments: { type: Array, default: () => [] },
-  loading: Boolean, busy: Boolean, failed: Boolean,
+  loading: Boolean, busy: Boolean, failed: Boolean, retrying: Boolean,
 });
-defineEmits(['refresh', 'adjust']);
+defineEmits(['refresh', 'adjust', 'retry']);
 const state = computed(() => resolveAiScoreState(props.score));
 const ready = computed(() => state.value === 'READY');
+const canRetry = computed(() => canRetryAiScore(props.score));
 const tag = computed(() => props.loading ? { type: 'info', label: '读取中' }
   : props.failed ? { type: 'danger', label: '读取失败' } : aiScoreStatusTag(props.score));
 const notice = computed(() => {
   if (props.loading) return '正在读取评分参考…';
   if (props.failed) return '未能读取 AI 评分，可刷新状态或直接人工评分。';
-  if (state.value === 'FAILED') return aiScoreErrorMessage(props.score?.errorCode);
+  if (state.value === 'FAILED') return aiScoreErrorMessage(props.score.errorCode, canRetry.value);
   if (state.value === 'QUEUED') return '正在排队，完成后将自动更新。也可以直接人工评分。';
   if (state.value === 'GENERATING') return '正在按指标评分，完成后将自动更新。也可以直接人工评分。';
   return '这份作业暂无 AI 评分记录，可直接人工评分。';
@@ -107,7 +112,8 @@ function toggleAll() {
 .ai-reference, .overview, .body, article { display: grid; gap: 14px; }
 .ai-reference { min-width: 0; align-content: start; }
 .sheet { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 20px; min-width: 0; }
-.line, .notice { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.line, .notice, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.actions :deep(.el-button + .el-button) { margin: 0; }
 .end { margin-left: auto; }
 h2, h3, p { margin: 0; }
 h2 { font-size: 17px; }

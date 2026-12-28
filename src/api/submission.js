@@ -122,6 +122,7 @@ export const normalizeSubmissionRecord = (record = {}) => ({
 export const normalizeSubmissionScore = (score = {}) => ({
   id: pickFirstDefined(score, ['id']),
   submissionId: pickFirstDefined(score, ['submissionId', 'submission_id']),
+  submitCount: score.submitCount ?? null,
   gradingStandardId: pickFirstDefined(score, ['gradingStandardId', 'grading_standard_id']),
   scorerType: pickFirstDefined(score, ['scorerType', 'scorer_type'], 'teacher'),
   scorerId: pickFirstDefined(score, ['scorerId', 'scorer_id']),
@@ -133,7 +134,8 @@ export const normalizeSubmissionScore = (score = {}) => ({
   isFinal: Boolean(pickFirstDefined(score, ['isFinal', 'is_final'], false)),
   status: pickFirstDefined(score, ['status'], ''),
   errorCode: pickFirstDefined(score, ['errorCode', 'error_code'], ''),
-  retryable: Boolean(pickFirstDefined(score, ['retryable'], false)),
+  runId: typeof score.runId === 'string' ? score.runId : null,
+  retryable: score.retryable === true,
   dimensionScores: Array.isArray(pickFirstDefined(score, ['dimensionScores', 'dimension_scores'], []))
     ? pickFirstDefined(score, ['dimensionScores', 'dimension_scores'], [])
     : [],
@@ -357,6 +359,12 @@ export const getSubmissionAiScore = (submissionId) => {
   return service.get(`/submissions/${submissionId}/ai-score`);
 };
 
+export const retrySubmissionAiScore = (submissionId, runId, isSessionCurrent) => {
+  return service.post(`/submissions/${submissionId}/ai-score/retry`, { runId }, {
+    isSessionCurrent, handleErrorLocally: true,
+  });
+};
+
 export const submitSubmissionScore = (submissionId, params, isSessionCurrent) => {
   return service.post(`/submissions/${submissionId}/score`, params, { isSessionCurrent });
 };
@@ -385,6 +393,7 @@ export const submissionApi = {
   getGradingSubmissionList,
   getSubmissionDetail,
   getSubmissionAiScore,
+  retrySubmissionAiScore,
   submitSubmissionScore,
   finalizeSubmissionScore,
   returnSubmission,
